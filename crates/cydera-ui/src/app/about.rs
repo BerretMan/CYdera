@@ -20,6 +20,12 @@ impl App {
         }
         let mut open = true;
         let (mut maj_action, mut maj_auto) = (None, self.cfg.maj_auto);
+        #[cfg(target_os = "linux")]
+        let mut barre = self.cfg.widget_barre;
+        #[cfg(target_os = "linux")]
+        self.barre.mesurer(ctx);
+        #[cfg(target_os = "linux")]
+        let barre_etat = self.barre.etat();
         let win = egui::Window::new(RichText::new("À propos").font(bold(18.0)))
             .collapsible(false)
             .resizable(false)
@@ -66,6 +72,11 @@ impl App {
             }
             ui.add_space(8.0);
             maj_action = ui::update::apropos(ui, &self.maj, &mut maj_auto);
+            #[cfg(target_os = "linux")]
+            {
+                ui.add_space(12.0);
+                ui::update::barre_ubuntu(ui, &mut barre, barre_etat);
+            }
             ui.add_space(12.0);
             ui.label(RichText::new("STACK TECHNIQUE").font(bold(11.5)).color(theme::DIM));
             theme::card(ui, Margin::symmetric(14, 12), |ui| {
@@ -98,6 +109,13 @@ impl App {
         if maj_auto != self.cfg.maj_auto {
             self.cfg.maj_auto = maj_auto;
             self.cfg.save();
+        }
+        #[cfg(target_os = "linux")]
+        if barre != self.cfg.widget_barre {
+            self.cfg.widget_barre = barre;
+            self.cfg.save();
+            self.barre.oublier();
+            if barre { self.barre.activer(ctx) } else { self.barre.desactiver(ctx) }
         }
         if let Some(a) = maj_action {
             self.maj_action(ctx, a);

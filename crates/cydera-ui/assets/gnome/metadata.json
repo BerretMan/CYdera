@@ -1,0 +1,7 @@
+{
+  "uuid": "cydera-chrono@cytech.local",
+  "name": "Cydera · Chrono de révisions",
+  "description": "Lance ou met en pause le chrono de révision de Cydera depuis la barre du haut",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "version": 1
+}

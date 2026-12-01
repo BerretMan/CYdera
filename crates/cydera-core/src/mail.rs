@@ -153,9 +153,92 @@ pub struct Line {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Body {
     pub lines: Vec<Line>,
+    /// Pièces jointes (métadonnées seulement : le contenu se télécharge à la demande).
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+/// Pièce jointe d'un message.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub name: String,
+    pub mime: String,
+    /// Taille décodée en octets.
+    pub size: usize,
+    /// Numéro de partie Zimbra (« 2 », « 1.2 »…), pour `?part=`.
+    pub part: String,
 }
 
 impl Body {
+    /// Blocs d'en-têtes d'un message transféré ou cité (« De : … Envoyé : … À : … Cc : … Objet : … »,
+    /// avec la ligne « Message transféré » qui les introduit) : plages de lignes `[début, fin)` que
+    /// l'on peut replier. Le corps du message n'en fait jamais partie.
+    pub fn details_ranges(&self) -> Vec<(usize, usize)> {
+        let ts: Vec<String> =
+            self.lines.iter().map(|l| l.spans.iter().map(|s| s.text.as_str()).collect::<String>().trim().to_lowercase()).collect();
+        let key = |t: &str| -> Option<&'static str> {
+            const CLES: [(&str, &str); 14] = [
+                ("de", "from"),
+                ("from", "from"),
+                ("envoyé", "date"),
+                ("sent", "date"),
+                ("date", "date"),
+                ("à", "to"),
+                ("to", "to"),
+                ("cc", "cc"),
+                ("objet", "subject"),
+                ("subject", "subject"),
+                ("répondre à", "reply"),
+                ("reply-to", "reply"),
+                ("bcc", "cc"),
+                ("cci", "cc"),
+            ];
+            let (k, _) = t.split_once(':')?;
+            let k = k.trim().trim_matches('*');
+            CLES.iter().find(|(c, _)| *c == k).map(|(_, kind)| *kind)
+        };
+        let intro = |t: &str| {
+            t.starts_with('-')
+                && (t.contains("transféré") || t.contains("forwarded") || t.contains("original message") || t.contains("d'origine"))
+                || t.starts_with("début du message transféré")
+                || t.starts_with("begin forwarded message")
+        };
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < ts.len() {
+            if key(&ts[i]).is_none() {
+                i += 1;
+                continue;
+            }
+            // suite de lignes d'en-tête (une ligne blanche isolée est tolérée)
+            let (mut end, mut kinds, mut j) = (i, Vec::new(), i);
+            while j < ts.len() {
+                match key(&ts[j]) {
+                    Some(k) => {
+                        kinds.push(k);
+                        end = j + 1;
+                    }
+                    None if ts[j].is_empty() && j + 1 < ts.len() && key(&ts[j + 1]).is_some() => {}
+                    None => break,
+                }
+                j += 1;
+            }
+            if kinds.contains(&"from") && (kinds.contains(&"subject") || kinds.contains(&"date")) && kinds.len() >= 3 {
+                let mut start = i;
+                let mut p = start;
+                while p > 0 && ts[p - 1].is_empty() {
+                    p -= 1;
+                }
+                if p > 0 && intro(&ts[p - 1]) {
+                    start = p - 1;
+                }
+                out.push((start, end));
+            }
+            i = end.max(i + 1);
+        }
+        out
+    }
+
     /// Texte brut (pour la ligne de commande).
     pub fn plain(&self) -> String {
         self.lines
@@ -200,6 +283,33 @@ pub struct Header {
     /// Date d'envoi (ms Unix), 0 si inconnue.
     #[serde(default)]
     pub ts: i64,
+    /// Marqueurs Zimbra : on a répondu à ce message / on l'a transféré.
+    #[serde(default)]
+    pub replied: bool,
+    #[serde(default)]
+    pub forwarded: bool,
+}
+
+/// Nature d'un message d'après son objet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Reply,
+    Forward,
+}
+
+impl Header {
+    /// Réponse (« RE : », « Réf : ») ou transfert (« TR : », « Fwd : », « FW : ») d'après le préfixe de l'objet.
+    pub fn kind(&self) -> Option<Kind> {
+        let t = self.subject.trim_start().to_lowercase();
+        let prefix = |ps: &[&str]| ps.iter().any(|p| t.strip_prefix(p).is_some_and(|r| r.starts_with(':') || r.starts_with(" :")));
+        if prefix(&["re", "réf", "ref", "aw"]) {
+            Some(Kind::Reply)
+        } else if prefix(&["tr", "fwd", "fw", "wg"]) {
+            Some(Kind::Forward)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -512,16 +622,19 @@ fn parse_search(body: &Value, folder: Folder) -> Vec<Header> {
                 .and_then(chrono::DateTime::from_timestamp_millis)
                 .map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string())
                 .unwrap_or_default();
+            let flags = m.get("f").and_then(Value::as_str).unwrap_or("");
             Some(Header {
                 uid,
                 from,
                 subject: m.get("su").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("(sans objet)").to_string(),
                 date,
-                unread: m.get("f").and_then(Value::as_str).is_some_and(|f| f.contains('u')),
+                unread: flags.contains('u'),
                 sender,
                 to,
                 cc,
                 ts,
+                replied: flags.contains('r'),
+                forwarded: flags.contains('w'),
             })
         })
         .collect()
@@ -546,7 +659,15 @@ async fn search(s: &Session, folder: Folder, text: &str, count: u32) -> Result<V
 }
 
 async fn raw_message(s: &Session, uid: u32) -> Result<Body, Error> {
-    let url = s.base.join(&format!("service/home/~/?id={uid}")).map_err(|e| Error::Server(e.to_string()))?;
+    let raw = fetch(s, &format!("service/home/~/?id={uid}")).await?;
+    let mail = mailparse::parse_mail(&raw).map_err(|e| Error::Server(e.to_string()))?;
+    let mut body = extract_body(&mail);
+    body.attachments = find_attachments(&mail);
+    Ok(body)
+}
+
+async fn fetch(s: &Session, path: &str) -> Result<Vec<u8>, Error> {
+    let url = s.base.join(path).map_err(|e| Error::Server(e.to_string()))?;
     let res = s.client.get(url).send().await?;
     if matches!(res.status().as_u16(), 401 | 403) {
         return Err(Error::Expired);
@@ -554,9 +675,71 @@ async fn raw_message(s: &Session, uid: u32) -> Result<Body, Error> {
     if !res.status().is_success() {
         return Err(Error::Server(format!("message introuvable (HTTP {})", res.status().as_u16())));
     }
-    let raw = res.bytes().await?;
-    let mail = mailparse::parse_mail(&raw).map_err(|e| Error::Server(e.to_string()))?;
-    Ok(extract_body(&mail))
+    Ok(res.bytes().await?.to_vec())
+}
+
+/// Pièces jointes d'un message, avec leur numéro de partie Zimbra (enfants numérotés depuis 1,
+/// « 2.1 » pour un sous-message ; un message sans multipart est la partie « 1 »).
+fn find_attachments(m: &mailparse::ParsedMail) -> Vec<Attachment> {
+    fn walk(p: &mailparse::ParsedMail, num: String, out: &mut Vec<Attachment>) {
+        if !p.subparts.is_empty() {
+            for (i, c) in p.subparts.iter().enumerate() {
+                let n = if num.is_empty() { (i + 1).to_string() } else { format!("{num}.{}", i + 1) };
+                walk(c, n, out);
+            }
+            return;
+        }
+        let disp = p.get_content_disposition();
+        let mime = p.ctype.mimetype.to_ascii_lowercase();
+        let name = disp.params.get("filename").or_else(|| p.ctype.params.get("name")).cloned().filter(|n| !n.trim().is_empty());
+        let texte = mime == "text/plain" || mime == "text/html";
+        let est_pj = disp.disposition == mailparse::DispositionType::Attachment || (name.is_some() && !texte);
+        if !est_pj {
+            return;
+        }
+        let size = p.get_body_raw().map(|b| b.len()).unwrap_or(0);
+        let part = if num.is_empty() { "1".to_string() } else { num };
+        let name = name.unwrap_or_else(|| format!("pièce-jointe-{part}"));
+        out.push(Attachment { name, mime, size, part });
+    }
+    let mut out = Vec::new();
+    walk(m, String::new(), &mut out);
+    out
+}
+
+/// Enregistre une pièce jointe dans le dossier Téléchargements (sinon `<données>/cydera/pieces-jointes`),
+/// sans écraser un fichier existant ; renvoie le chemin écrit.
+pub fn save_attachment(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    let dir = if cfg!(target_os = "android") { None } else { dirs::download_dir() }
+        .or_else(|| crate::files::dir().map(|d| d.join("pieces-jointes")))
+        .ok_or_else(|| std::io::Error::other("aucun dossier de destination"))?;
+    std::fs::create_dir_all(&dir)?;
+    let clean: String = name.chars().map(|c| if matches!(c, '/' | '\\' | '\0' | ':') || c.is_control() { '_' } else { c }).collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let clean = if clean.is_empty() { "pièce-jointe" } else { clean };
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((a, b)) if !a.is_empty() => (a.to_string(), format!(".{b}")),
+        _ => (clean.to_string(), String::new()),
+    };
+    for n in 0.. {
+        let f = if n == 0 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") };
+        let p = dir.join(f);
+        if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            std::io::Write::write_all(&mut file, bytes)?;
+            return Ok(p);
+        }
+    }
+    unreachable!()
+}
+
+/// Contenu d'une pièce jointe (`part` : numéro de partie Zimbra).
+pub async fn attachment(host: &str, user: &str, pass: &str, uid: u32, part: &str) -> Result<Vec<u8>, Error> {
+    let path = format!("service/home/~/?id={uid}&part={part}");
+    let s = session(host, user, pass, false).await?;
+    match fetch(&s, &path).await {
+        Err(Error::Expired) => fetch(&session(host, user, pass, true).await?, &path).await,
+        r => r,
+    }
 }
 
 /// Derniers `count` messages d'un dossier, du plus récent au plus ancien.
@@ -606,6 +789,7 @@ fn extract_body(m: &mailparse::ParsedMail) -> Body {
     let html = find_part(m, "text/html").map(|h| parse_html(&h)).filter(|b| !b.lines.is_empty());
     html.or_else(|| find_part(m, "text/plain").map(|t| parse_plain(&t))).filter(|b| !b.lines.is_empty()).unwrap_or_else(|| Body {
         lines: vec![Line { spans: vec![Span { text: "(message sans contenu texte)".into(), ..Default::default() }], ..Default::default() }],
+        ..Default::default()
     })
 }
 
@@ -653,7 +837,7 @@ fn parse_plain(t: &str) -> Body {
     while lines.last().is_some_and(|l| l.spans.is_empty()) {
         lines.pop();
     }
-    Body { lines }
+    Body { lines, ..Default::default() }
 }
 
 #[derive(Default)]
@@ -797,7 +981,7 @@ fn parse_html(h: &str) -> Body {
     while b.lines.first().is_some_and(|l| l.spans.is_empty()) {
         b.lines.remove(0);
     }
-    Body { lines: b.lines }
+    Body { lines: b.lines, ..Default::default() }
 }
 
 /// Entités HTML : celles de `decode_entities` plus les plus courantes en français.
@@ -948,6 +1132,45 @@ mod tests {
         assert_eq!(b.lines[0].spans[1].link.as_deref(), Some("https://a.fr/b"));
         assert_eq!(b.lines[1].quote, 1);
         assert_eq!(b.lines.len(), 4);
+    }
+
+    #[test]
+    fn details_repliables() {
+        let b = parse_plain("Coucou\n\n-------- Message transféré --------\nDe : x\nDate : y\nÀ : z\nObjet : o\n\nLe vrai corps\n");
+        assert_eq!(b.details_ranges(), [(2, 7)]);
+        let b = parse_plain("Salut\nLe lundi, Bob a écrit :\n> ok\n");
+        assert!(b.details_ranges().is_empty());
+        assert!(parse_plain("Objet : seul\n").details_ranges().is_empty());
+    }
+
+    #[test]
+    fn nature_du_message() {
+        let h = |sujet: &str| Header {
+            uid: 1,
+            from: String::new(),
+            subject: sujet.into(),
+            date: String::new(),
+            unread: false,
+            sender: None,
+            to: vec![],
+            cc: vec![],
+            ts: 0,
+            replied: false,
+            forwarded: false,
+        };
+        assert_eq!(h("RE: salut").kind(), Some(Kind::Reply));
+        assert_eq!(h("Re : salut").kind(), Some(Kind::Reply));
+        assert_eq!(h("TR: salut").kind(), Some(Kind::Forward));
+        assert_eq!(h("Fwd: salut").kind(), Some(Kind::Forward));
+        assert_eq!(h("Rendez-vous").kind(), None);
+    }
+
+    #[test]
+    fn pieces_jointes() {
+        let raw = "From: a@b.c\r\nSubject: x\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: multipart/alternative; boundary=A\r\n\r\n--A\r\nContent-Type: text/plain\r\n\r\nsalut\r\n--A--\r\n--B\r\nContent-Type: application/pdf; name=\"cours.pdf\"\r\nContent-Disposition: attachment; filename=\"cours.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--B--\r\n";
+        let m = mailparse::parse_mail(raw.as_bytes()).unwrap();
+        let pj = find_attachments(&m);
+        assert_eq!(pj, [Attachment { name: "cours.pdf".into(), mime: "application/pdf".into(), size: 5, part: "2".into() }]);
     }
 
     #[test]

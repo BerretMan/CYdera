@@ -216,3 +216,53 @@ pub fn apropos(ui: &mut egui::Ui, maj: &Maj, auto: &mut bool) -> Option<Action> 
     });
     action
 }
+
+/// Encart « Barre Ubuntu » de l'écran « À propos » : widget du chrono dans la barre du haut.
+#[cfg(target_os = "linux")]
+pub fn barre_ubuntu(ui: &mut egui::Ui, actif: &mut bool, etat: Option<crate::barre::Etat>) {
+    use crate::barre::Etat;
+    ui.label(RichText::new("BARRE UBUNTU").font(bold(11.5)).color(theme::DIM));
+    theme::card(ui, Margin::symmetric(14, 12), |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            interrupteur(ui, actif);
+            ui.label(RichText::new("Widget du chrono de révisions dans la barre du haut").font(bold(13.0)));
+            ui.label(RichText::new(if *actif { "Oui" } else { "Non" }).color(if *actif { theme::OK } else { theme::MUTED }));
+        });
+        ui.label(
+            RichText::new("Affiche le temps de la matière en cours : un clic ouvre la liste des matières pour changer de matière, lancer ou mettre en pause le chrono.")
+                .font(regular(12.5))
+                .color(theme::MUTED),
+        );
+        if *actif {
+            let (texte, couleur) = match etat {
+                None => ("Vérification de l'extension…", theme::MUTED),
+                Some(Etat::Active) => ("Extension active.", theme::OK),
+                Some(Etat::Reconnexion) => {
+                    ("Extension installée : déconnecte-toi puis reconnecte-toi une fois pour que GNOME la charge.", theme::NOW)
+                }
+                Some(Etat::Indisponible) => ("GNOME Shell introuvable : le widget n'est disponible que sous GNOME.", theme::NOW),
+            };
+            ui.add_space(4.0);
+            ui.label(RichText::new(texte).font(regular(12.5)).color(couleur));
+        }
+    });
+}
+
+/// Interrupteur oui/non (slider) à la place d'une case à cocher.
+#[cfg(target_os = "linux")]
+fn interrupteur(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let taille = egui::vec2(38.0, 20.0);
+    let (rect, mut resp) = ui.allocate_exact_size(taille, egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let fond = theme::MUTED.gamma_multiply(0.4).lerp_to_gamma(theme::OK, t);
+    let r = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, r, fond);
+    let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 2.5, egui::Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

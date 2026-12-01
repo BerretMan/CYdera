@@ -176,4 +176,4 @@ The release workflow does the following:
 
 ## License
 
-No license has been selected yet. Until one is added, all rights are reserved by the author.
+Cydera is released under the [WTFPL](LICENSE) (Do What The F*ck You Want To Public License): you can do whatever you want with the code.

@@ -128,6 +128,9 @@ pub struct App {
     show_grades: bool,
     /// Mises à jour publiées sur GitHub (bandeau, page « Mise à jour », « À propos »).
     maj: crate::update::Maj,
+    /// Extension GNOME du chrono dans la barre du haut (option de « À propos »).
+    #[cfg(target_os = "linux")]
+    barre: crate::barre::Barre,
     /// Widgets Android : dernier état écrit, dernier passage, emploi du temps à réécrire.
     widget_last: Option<cydera_core::widget::ChronoState>,
     widget_tick: Option<Instant>,
@@ -207,6 +210,8 @@ impl App {
             grades_ui: GradesUi::default(),
             show_grades: false,
             maj: Default::default(),
+            #[cfg(target_os = "linux")]
+            barre: Default::default(),
             widget_last: None,
             widget_tick: None,
             widget_edt_dirty: true,
@@ -217,7 +222,15 @@ impl App {
     /// emploi du temps. Une fois par seconde.
     fn widgets(&mut self) {
         use cydera_core::widget as w;
-        if !crate::widget::enabled() || self.widget_tick.is_some_and(|t| t.elapsed().as_millis() < 1000) {
+        let hote = crate::widget::enabled();
+        if !hote && !self.cfg.widget_barre {
+            // Option coupée : le widget de la barre disparaît avec son fichier d'état.
+            if self.widget_last.take().is_some() || self.widget_tick.replace(Instant::now()).is_none() {
+                cydera_core::files::remove("widget.json");
+            }
+            return;
+        }
+        if self.widget_tick.is_some_and(|t| t.elapsed().as_millis() < 1000) {
             return;
         }
         self.widget_tick = Some(Instant::now());
@@ -232,12 +245,12 @@ impl App {
             self.widget_last = Some(st);
             changed = true;
         }
-        if self.widget_edt_dirty {
+        if hote && self.widget_edt_dirty {
             w::write_edt(&self.store.cours, now());
             self.widget_edt_dirty = false;
             changed = true;
         }
-        if changed {
+        if changed && hote {
             crate::widget::notify();
         }
     }

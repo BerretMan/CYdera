@@ -22,3 +22,10 @@ pub fn write_atomic(name: &str, content: &str) {
 pub fn read(name: &str) -> Option<String> {
     dir().and_then(|d| std::fs::read_to_string(d.join(name)).ok())
 }
+
+/// Supprime `<dossier>/name` (absent : rien à faire).
+pub fn remove(name: &str) {
+    if let Some(d) = dir() {
+        let _ = std::fs::remove_file(d.join(name));
+    }
+}

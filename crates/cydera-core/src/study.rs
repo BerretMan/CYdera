@@ -371,13 +371,20 @@ impl Chrono {
     /// Rejoue les appuis ▶/⏸ du widget, à leur heure. Renvoie vrai si l'état a changé.
     pub fn apply_widget(&mut self, cmds: Vec<(NaiveDateTime, widget::Cmd)>) -> bool {
         let before = (self.running(), self.data.sessions.len());
+        let subject = self.subject.clone();
         for (t, c) in cmds {
             match c {
                 widget::Cmd::Start => self.start_at(t),
                 widget::Cmd::Pause => self.pause_at(t),
+                widget::Cmd::Select(m) => {
+                    if !m.is_empty() {
+                        let part = self.part.clone();
+                        self.select(&m, &part, false);
+                    }
+                }
             }
         }
-        before != (self.running(), self.data.sessions.len())
+        before != (self.running(), self.data.sessions.len()) || subject != self.subject
     }
 
     /// État affiché par le widget « Chrono ».
@@ -391,6 +398,7 @@ impl Chrono {
             running: self.running(),
             start_ms: if self.running() { widget::to_ms(self.start_dt) } else { 0 },
             day: d.to_string(),
+            subjects: self.known_subjects(),
         }
     }
 

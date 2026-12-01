@@ -3,6 +3,8 @@
 pub use cydera_core::{cache, celcat, config, grades, mail, mail_cache, model, resto, stats, study};
 
 pub mod app;
+#[cfg(target_os = "linux")]
+pub mod barre;
 pub mod clipboard;
 pub mod files;
 pub mod insets;

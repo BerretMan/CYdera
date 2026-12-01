@@ -2,6 +2,7 @@
 //!
 //! - `widget.json` (écrit ici) : état du chrono pour le widget « Chrono » ;
 //! - `widget-edt.json` (écrit ici) : cours des prochains jours pour le widget « Emploi du temps » ;
+//! - `widget-cmd/<ms>-<n>.select` (barre Ubuntu) : contenu = nom de la nouvelle matière ;
 //! - `widget-cmd/<ms>-<n>.start|pause` (écrits par le widget, Java) : appuis sur ▶/⏸ quand l'app
 //!   est fermée ou en arrière-plan. Le chrono les rejoue à l'heure exacte de l'appui
 //!   (`Chrono::apply_widget`), puis les supprime : le widget n'écrit jamais dans le journal.
@@ -13,10 +14,12 @@ use crate::model::{Cours, Kind};
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde::Serialize;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Cmd {
     Start,
     Pause,
+    /// Changement de matière (barre Ubuntu) : le nom est le contenu du fichier.
+    Select(String),
 }
 
 /// État du chrono vu par le widget.
@@ -32,6 +35,8 @@ pub struct ChronoState {
     pub today_secs: i64,
     /// Jour auquel `today_secs` se rapporte (« 2026-11-27 ») : périmé le lendemain.
     pub day: String,
+    /// Matières proposées par le widget de la barre Ubuntu pour changer de matière.
+    pub subjects: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -63,6 +68,7 @@ pub fn take_commands() -> Vec<(NaiveDateTime, Cmd)> {
             let cmd = match ext {
                 "start" => Cmd::Start,
                 "pause" => Cmd::Pause,
+                "select" => Cmd::Select(std::fs::read_to_string(e.path()).unwrap_or_default().trim().to_string()),
                 _ => return None, // fichier temporaire en cours d'écriture
             };
             stem.split('-').next()?.parse::<i64>().ok().map(|ms| (ms, cmd))

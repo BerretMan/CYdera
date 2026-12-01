@@ -3,6 +3,7 @@ name = "cydera-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 description = "Cydera : logique métier (Celcat, mails, resto, chrono), sans interface"
 

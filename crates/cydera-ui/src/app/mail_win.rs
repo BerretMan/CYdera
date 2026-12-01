@@ -12,9 +12,15 @@ const PAGE: u32 = 40;
 const STALE_SECS: u64 = 60;
 
 enum MailMsg {
-    List { folder: Folder, query: String, r: Result<Vec<Header>, String> },
+    List {
+        folder: Folder,
+        query: String,
+        r: Result<Vec<Header>, String>,
+    },
     Body(u32, Result<mail::Body, String>),
     Action(Result<(), String>),
+    /// Pièce jointe enregistrée (chemin) ou erreur.
+    Saved(Result<std::path::PathBuf, String>),
 }
 
 pub(super) struct Mail {
@@ -33,12 +39,17 @@ pub(super) struct Mail {
     scroll: Cell<bool>,
     /// Destinataires du message ouvert dépliés.
     rcpt_open: Cell<bool>,
+    /// Partie citée / transférée du message dépliée.
+    details_open: Cell<bool>,
     /// Non lus de la boîte de réception (bouton « Mails », quel que soit le dossier ouvert).
     unread: usize,
     /// Champ de recherche et recherche appliquée à la liste affichée.
     search: String,
     query: String,
     cache: MailCache,
+    /// Résultat du dernier téléchargement de pièce jointe, et téléchargement en cours.
+    pj_info: Option<Result<String, String>>,
+    pj_busy: bool,
     last_refresh: Option<Instant>,
     tx: Sender<MailMsg>,
     rx: Receiver<MailMsg>,
@@ -53,6 +64,7 @@ enum Ui {
     ClearSearch,
     Refresh,
     Act(u32, MsgAction),
+    Attach(u32, mail::Attachment),
 }
 
 impl Mail {
@@ -72,10 +84,13 @@ impl Mail {
             body: None,
             scroll: Cell::new(false),
             rcpt_open: Cell::new(false),
+            details_open: Cell::new(false),
             unread: 0,
             search: String::new(),
             query: String::new(),
             cache: MailCache::default(),
+            pj_info: None,
+            pj_busy: false,
             last_refresh: None,
             tx,
             rx,
@@ -159,6 +174,8 @@ impl Mail {
     fn open(&mut self, ctx: &egui::Context, uid: u32) {
         self.sel = Some(uid);
         self.rcpt_open.set(false);
+        self.details_open.set(false);
+        self.pj_info = None;
         self.body = self.cache.body(uid).cloned().map(Ok);
         if self.body.is_none() {
             let (host, user, pwd) = self.account();
@@ -173,6 +190,25 @@ impl Mail {
         if self.list.iter().any(|m| m.uid == uid && m.unread) {
             self.act(ctx, uid, MsgAction::Read);
         }
+    }
+
+    /// Télécharge une pièce jointe, l'enregistre puis l'ouvre (PC).
+    fn download(&mut self, ctx: &egui::Context, uid: u32, a: mail::Attachment) {
+        if self.pj_busy {
+            return;
+        }
+        self.pj_busy = true;
+        self.pj_info = None;
+        let (host, user, pwd) = self.account();
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        self.rt.spawn(async move {
+            let r = match mail::attachment(&host, &user, &pwd, uid, &a.part).await {
+                Ok(bytes) => mail::save_attachment(&a.name, &bytes).map_err(|e| format!("enregistrement impossible : {e}")),
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = tx.send(MailMsg::Saved(r));
+            ctx.request_repaint();
+        });
     }
 
     /// Message précédent / suivant de la liste (flèches haut / bas).
@@ -277,6 +313,17 @@ impl Mail {
                     resync = true;
                 }
                 MailMsg::Action(Ok(())) => {}
+                MailMsg::Saved(r) => {
+                    self.pj_busy = false;
+                    self.pj_info = Some(match r {
+                        Ok(p) => {
+                            #[cfg(not(target_os = "android"))]
+                            ctx.open_url(egui::OpenUrl::new_tab(format!("file://{}", p.display())));
+                            Ok(format!("Enregistrée : {}", p.display()))
+                        }
+                        Err(e) => Err(e),
+                    });
+                }
             }
         }
         if resync {
@@ -288,6 +335,7 @@ impl Mail {
     fn apply(&mut self, ctx: &egui::Context, u: Ui) {
         match u {
             Ui::Open(uid) => self.open(ctx, uid),
+            Ui::Attach(uid, a) => self.download(ctx, uid, a),
             Ui::Back => {
                 self.close_message();
             }
@@ -490,7 +538,14 @@ impl Mail {
                             ui.label(RichText::new(&m.date).font(regular(12.0)).color(theme::DIM));
                         });
                     });
-                    let sujet = RichText::new(&m.subject).font(if m.unread { bold(13.5) } else { regular(13.5) });
+                    let marque = if m.forwarded {
+                        "↪ "
+                    } else if m.replied {
+                        "↩ "
+                    } else {
+                        ""
+                    };
+                    let sujet = RichText::new(format!("{marque}{}", m.subject)).font(if m.unread { bold(13.5) } else { regular(13.5) });
                     ui.add(egui::Label::new(sujet.color(if m.unread { theme::VELVET_TEXT } else { theme::MUTED })).truncate());
                 },
             )
@@ -528,6 +583,44 @@ impl Mail {
         });
     }
 
+    /// Pièces jointes sous le message : un bouton par fichier (télécharge, enregistre et ouvre).
+    fn attachments_ui(&self, ui: &mut egui::Ui, uid: u32, b: &mail::Body, page: bool, todo: &mut Vec<Ui>) {
+        if b.attachments.is_empty() {
+            return;
+        }
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new(format!("PIÈCES JOINTES ({})", b.attachments.len())).font(theme::mono_bold(11.0)).color(theme::DIM));
+        for a in &b.attachments {
+            let taille = if a.size >= 1 << 20 {
+                format!("{:.1} Mo", a.size as f64 / f64::from(1 << 20))
+            } else {
+                format!("{} Ko", a.size.div_ceil(1024).max(1))
+            };
+            let txt = RichText::new(format!("📎 {}  ({taille})", a.name)).font(regular(13.5)).color(theme::ACCENT);
+            let btn = egui::Button::new(txt).min_size(egui::vec2(0.0, if page { 40.0 } else { 24.0 }));
+            if ui.add_enabled(!self.pj_busy, btn).on_hover_text(&a.mime).clicked() {
+                todo.push(Ui::Attach(uid, a.clone()));
+            }
+        }
+        if self.pj_busy {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Téléchargement…").color(theme::MUTED));
+            });
+        }
+        match &self.pj_info {
+            Some(Ok(t)) => {
+                ui.label(RichText::new(t).font(regular(12.5)).color(theme::VELVET_GREEN));
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).font(regular(12.5)).color(theme::NOW));
+            }
+            None => {}
+        }
+        ui.add_space(6.0);
+    }
+
     fn body_inner(&self, ui: &mut egui::Ui, page: bool, todo: &mut Vec<Ui>) {
         let Some(uid) = self.sel else {
             ui.label(RichText::new("Sélectionne un message.").color(theme::MUTED));
@@ -535,7 +628,30 @@ impl Mail {
         };
         if let Some(m) = self.list.iter().find(|m| m.uid == uid) {
             ui.add(egui::Label::new(RichText::new(&m.subject).font(bold(19.0)).color(theme::VELVET_ORCHID)).wrap());
-            ui.add_space(6.0);
+            ui.add_space(4.0);
+            let mut tags = Vec::new();
+            match m.kind() {
+                Some(mail::Kind::Reply) => tags.push(("↩ Réponse", theme::VELVET_BLUE)),
+                Some(mail::Kind::Forward) => tags.push(("↪ Message transféré", theme::VELVET_PURPLE)),
+                None => {}
+            }
+            if m.replied {
+                tags.push(("✔ Tu as répondu", theme::VELVET_GREEN));
+            }
+            if m.forwarded {
+                tags.push(("✔ Tu l'as transféré", theme::VELVET_GREEN));
+            }
+            if !tags.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (t, c) in tags {
+                        ui.label(RichText::new(t).font(theme::mono_bold(11.0)).color(c));
+                    }
+                });
+            }
+            ui.add_space(2.0);
+            if let Some(Ok(b)) = &self.body {
+                self.attachments_ui(ui, uid, b, page, todo);
+            }
             envelope(ui, m, &self.rcpt_open);
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -557,7 +673,9 @@ impl Mail {
             None => {
                 ui.spinner();
             }
-            Some(Ok(b)) => mail_rich_ui(ui, b),
+            Some(Ok(b)) => {
+                mail_rich_ui(ui, b, &self.details_open);
+            }
             Some(Err(e)) => {
                 ui.label(RichText::new(e).color(theme::NOW));
             }
@@ -635,10 +753,29 @@ fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
     });
 }
 
-pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body) {
+pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &Cell<bool>) {
     ui.visuals_mut().hyperlink_color = theme::ACCENT;
     const SIZE: f32 = 14.0;
-    for line in &body.lines {
+    // réponse / transfert : les en-têtes (De, Envoyé, À, Cc, Objet…) sont repliés derrière une ligne à
+    // cliquer ; le corps du message reste toujours visible
+    let ranges = body.details_ranges();
+    for (i, line) in body.lines.iter().enumerate() {
+        if let Some(&(start, _)) = ranges.iter().find(|&&(s, e)| (s..e).contains(&i)) {
+            let open = details_open.get();
+            if i == start {
+                ui.add_space(6.0);
+                let label =
+                    if open { "▾  Masquer les détails" } else { "▸  Afficher les détails (expéditeur, date, destinataires, objet)" };
+                let r = ui.add(egui::Label::new(RichText::new(label).font(regular(13.0)).color(theme::ACCENT)).sense(egui::Sense::click()));
+                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    details_open.set(!open);
+                }
+                ui.add_space(4.0);
+            }
+            if !open {
+                continue;
+            }
+        }
         if line.spans.is_empty() {
             ui.add_space(9.0);
             continue;

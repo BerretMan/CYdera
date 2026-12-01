@@ -20,6 +20,8 @@ pub struct Config {
     pub maj_auto: bool,
     /// Version dont l'utilisateur a refusé la mise à jour (« Ignorer cette version »).
     pub maj_ignoree: String,
+    /// Bureau GNOME : widget du chrono de révisions dans la barre du haut (extension installée par l'appli).
+    pub widget_barre: bool,
 }
 
 impl Default for Config {
@@ -35,6 +37,7 @@ impl Default for Config {
             device_name: String::new(),
             maj_auto: true,
             maj_ignoree: String::new(),
+            widget_barre: false,
         }
     }
 }

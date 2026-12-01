@@ -55,4 +55,12 @@ fn widget_app_fermee() {
     let last = ch.sessions().iter().filter(|s| s.kind == SessionKind::Work).max_by_key(|s| s.start).unwrap();
     assert_eq!(last.secs, 4 * 60);
     let _ = std::fs::remove_dir_all(&root);
+
+    // Changement de matière depuis la barre Ubuntu : la partie est conservée.
+    let mut ch = Chrono::load();
+    ch.add_custom("Info");
+    ch.select("Maths", "TD", false);
+    assert!(ch.widget_state().subjects.contains(&"Info".to_string()));
+    assert!(ch.apply_widget(vec![(now(), widget::Cmd::Select("Info".into()))]));
+    assert_eq!((ch.subject.as_deref(), ch.part.as_str()), (Some("Info"), "TD"));
 }

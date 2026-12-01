@@ -18,6 +18,9 @@ pub struct MailCache {
     /// Horodatage (secondes Unix) de la dernière liste reçue, par dossier.
     #[serde(default)]
     stamps: Vec<(Folder, i64)>,
+    /// Version du format : < 2 = corps gardés sans leurs pièces jointes, à retélécharger.
+    #[serde(default)]
+    version: u8,
 }
 
 impl MailCache {
@@ -26,7 +29,14 @@ impl MailCache {
         crate::files::read(FILE)
             .and_then(|s| serde_json::from_str::<MailCache>(&s).ok())
             .filter(|c| c.user == user)
-            .unwrap_or_else(|| MailCache { user: user.to_string(), ..Default::default() })
+            .map(|mut c| {
+                if c.version < 2 {
+                    c.bodies.clear();
+                }
+                c.version = 2;
+                c
+            })
+            .unwrap_or_else(|| MailCache { user: user.to_string(), version: 2, ..Default::default() })
     }
 
     pub fn save(&self) {
@@ -93,7 +103,19 @@ mod tests {
     use super::*;
 
     fn h(uid: u32) -> Header {
-        Header { uid, from: "x".into(), subject: "s".into(), date: "d".into(), unread: true, sender: None, to: vec![], cc: vec![], ts: 0 }
+        Header {
+            uid,
+            from: "x".into(),
+            subject: "s".into(),
+            date: "d".into(),
+            unread: true,
+            sender: None,
+            to: vec![],
+            cc: vec![],
+            ts: 0,
+            replied: false,
+            forwarded: false,
+        }
     }
 
     #[test]
