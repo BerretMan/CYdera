@@ -710,7 +710,11 @@ fn find_attachments(m: &mailparse::ParsedMail) -> Vec<Attachment> {
 /// Enregistre une pièce jointe dans le dossier Téléchargements (sinon `<données>/cydera/pieces-jointes`),
 /// sans écraser un fichier existant ; renvoie le chemin écrit.
 pub fn save_attachment(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
-    let dir = if cfg!(target_os = "android") { None } else { dirs::download_dir() }
+    #[cfg(not(target_os = "android"))]
+    let downloads = dirs::download_dir();
+    #[cfg(target_os = "android")]
+    let downloads: Option<std::path::PathBuf> = None;
+    let dir = downloads
         .or_else(|| crate::files::dir().map(|d| d.join("pieces-jointes")))
         .ok_or_else(|| std::io::Error::other("aucun dossier de destination"))?;
     std::fs::create_dir_all(&dir)?;
