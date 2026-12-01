@@ -155,8 +155,15 @@ impl App {
         let today = now().date();
         let chrono = Chrono::load();
         let grades = Book::new(chrono.journal_handle());
-        let p2p = P2p::start(rt.clone(), ctx, chrono.journal_handle());
+        let p2p = P2p::start(rt.clone(), ctx.clone(), chrono.journal_handle());
         let cfg = Config::load();
+        #[cfg(target_os = "linux")]
+        let barre = crate::barre::Barre::default();
+        // Widget de la barre déjà activé : recopie l'extension si cette version l'a modifiée.
+        #[cfg(target_os = "linux")]
+        if cfg.widget_barre {
+            barre.activer(&ctx);
+        }
         // Sans identifiant, le mot de passe seul ne sert à rien : on repasse par l'écran de connexion.
         let password = if cfg.username.trim().is_empty() { None } else { load_password() };
         let mail = mail_win::Mail::new(rt.clone(), &cfg.mail_host, &cfg.mail_user, load_mail_password());
@@ -211,7 +218,7 @@ impl App {
             show_grades: false,
             maj: Default::default(),
             #[cfg(target_os = "linux")]
-            barre: Default::default(),
+            barre,
             widget_last: None,
             widget_tick: None,
             widget_edt_dirty: true,

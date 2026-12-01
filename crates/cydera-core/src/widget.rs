@@ -3,6 +3,7 @@
 //! - `widget.json` (écrit ici) : état du chrono pour le widget « Chrono » ;
 //! - `widget-edt.json` (écrit ici) : cours des prochains jours pour le widget « Emploi du temps » ;
 //! - `widget-cmd/<ms>-<n>.select` (barre Ubuntu) : contenu = nom de la nouvelle matière ;
+//! - `widget-cmd/<ms>-<n>.part` (barre Ubuntu) : contenu = partie travaillée (Cours, CM, TD, Projet…) ;
 //! - `widget-cmd/<ms>-<n>.start|pause` (écrits par le widget, Java) : appuis sur ▶/⏸ quand l'app
 //!   est fermée ou en arrière-plan. Le chrono les rejoue à l'heure exacte de l'appui
 //!   (`Chrono::apply_widget`), puis les supprime : le widget n'écrit jamais dans le journal.
@@ -20,6 +21,8 @@ pub enum Cmd {
     Pause,
     /// Changement de matière (barre Ubuntu) : le nom est le contenu du fichier.
     Select(String),
+    /// Changement de partie travaillée (Cours, CM, TD, Projet, Annale), même source.
+    Part(String),
 }
 
 /// État du chrono vu par le widget.
@@ -37,6 +40,8 @@ pub struct ChronoState {
     pub day: String,
     /// Matières proposées par le widget de la barre Ubuntu pour changer de matière.
     pub subjects: Vec<String>,
+    /// Parties proposées par la barre Ubuntu (Cours, CM, TD, Projet…).
+    pub parts: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -69,6 +74,7 @@ pub fn take_commands() -> Vec<(NaiveDateTime, Cmd)> {
                 "start" => Cmd::Start,
                 "pause" => Cmd::Pause,
                 "select" => Cmd::Select(std::fs::read_to_string(e.path()).unwrap_or_default().trim().to_string()),
+                "part" => Cmd::Part(std::fs::read_to_string(e.path()).unwrap_or_default().trim().to_string()),
                 _ => return None, // fichier temporaire en cours d'écriture
             };
             stem.split('-').next()?.parse::<i64>().ok().map(|ms| (ms, cmd))

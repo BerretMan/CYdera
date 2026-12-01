@@ -53,6 +53,12 @@ pub enum Op {
         id: String,
         ts: i64,
     },
+    /// Note d'une matière (dernier écrivain gagne, texte vide = note effacée).
+    NoteSave {
+        subject: String,
+        text: String,
+        ts: i64,
+    },
     /// Opération d'une version plus récente de l'appli : gardée et retransmise, jamais interprétée.
     #[serde(untagged)]
     Unknown(serde_json::Value),
@@ -70,6 +76,8 @@ pub struct Event {
 pub struct State {
     pub sessions: Vec<Session>,
     pub custom: Vec<String>,
+    /// Note de chaque matière (les notes vides sont omises).
+    pub notes: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -182,14 +190,22 @@ impl Journal {
             .collect();
         let mut seen = BTreeSet::new();
         let mut st = State::default();
+        let mut notes: std::collections::BTreeMap<&str, (i64, &str, u64, &str)> = std::collections::BTreeMap::new();
         for e in evs {
             match &e.op {
                 Op::SessionAdd(s) if !deleted.contains(s.id.as_str()) && seen.insert(s.id.clone()) => st.sessions.push(s.clone()),
                 Op::CustomAdd(c) if !st.custom.contains(c) => st.custom.push(c.clone()),
                 Op::CustomDel(c) => st.custom.retain(|x| x != c),
+                Op::NoteSave { subject, text, ts } => {
+                    let key = (*ts, e.dev.as_str(), e.seq);
+                    if notes.get(subject.as_str()).is_none_or(|(t, d, s, _)| (*t, *d, *s) < key) {
+                        notes.insert(subject, (key.0, key.1, key.2, text));
+                    }
+                }
                 _ => {}
             }
         }
+        st.notes = notes.into_iter().filter(|(_, v)| !v.3.trim().is_empty()).map(|(k, v)| (k.to_string(), v.3.to_string())).collect();
         st.sessions.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
         st
     }
@@ -318,6 +334,18 @@ mod tests {
         assert_eq!(j[0].state(), j[1].state());
         assert_eq!(j[1].state(), j[2].state());
         assert_eq!(ids(&j[0]), ["y", "z"]);
+    }
+
+    #[test]
+    fn note_derniere_ecriture_gagne() {
+        let (mut pc, mut tel) = (Journal::new("pc".into()), Journal::new("tel".into()));
+        pc.emit(Op::NoteSave { subject: "Maths".into(), text: "vieux".into(), ts: 1 });
+        tel.emit(Op::NoteSave { subject: "Maths".into(), text: "récent".into(), ts: 2 });
+        sync(&mut pc, &mut tel);
+        assert_eq!(pc.state().notes.get("Maths").map(String::as_str), Some("récent"));
+        assert_eq!(pc.state(), tel.state());
+        pc.emit(Op::NoteSave { subject: "Maths".into(), text: "  ".into(), ts: 3 });
+        assert!(pc.state().notes.is_empty());
     }
 
     #[test]

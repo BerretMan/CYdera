@@ -14,8 +14,27 @@ pub struct ExamRef {
     pub date: NaiveDate,
 }
 
+/// Critère de tri de la liste des matières.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Tri {
+    /// Ordre d'arrivée : date d'examen pour les examens, ordre d'ajout pour les autres.
+    #[default]
+    Arrivee,
+    /// Temps de révision total.
+    Temps,
+}
+
 #[derive(Default)]
 pub struct RevUi {
+    pub tri: Tri,
+    /// Ordre inversé (récent / plus long d'abord).
+    pub decroissant: bool,
+    /// Matière dont la note est dans `note_buf`.
+    note_subject: String,
+    /// Texte en cours d'édition.
+    note_buf: String,
+    /// Valeur enregistrée au moment où `note_buf` a été chargé (détecte une modification locale ou distante).
+    note_base: String,
     /// 0 = aujourd'hui, 1 = hier, 2 = avant-hier (jour visé par le sélecteur de temps).
     pub days_ago: i64,
     /// Minutes choisies au sélecteur (> 0 ajouter, < 0 retirer), appliquées par « Appliquer ».
@@ -85,19 +104,24 @@ pub fn show(ctx: &egui::Context, ch: &mut Chrono, ui_state: &mut RevUi, exams: &
 fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[ExamRef], max_h: f32) {
     ui.label(RichText::new("MATIÈRES").font(bold(11.5)).color(theme::DIM));
     ui.add_space(2.0);
+    sort_bar(ui, st);
+    ui.add_space(4.0);
     let part = ch.part.clone();
+    let mut exams: Vec<&ExamRef> = exams.iter().collect();
+    sort_subjects(&mut exams, st, |e| &e.subject, ch);
     let mut action: Option<(String, u8)> = None; // (matière, 0 sélectionner · 1 lancer/arrêter · 2 supprimer)
 
     egui::ScrollArea::vertical().id_salt("rev_list").auto_shrink([false, false]).max_height(max_h).show(ui, |ui| {
         if !exams.is_empty() {
             ui.label(RichText::new("Examens à venir").color(theme::MUTED));
-            for e in exams {
+            for e in &exams {
                 if let Some(a) = row(ui, ch, &e.subject, Some(e.date), false) {
                     action = Some(a);
                 }
             }
         }
-        let others: Vec<String> = ch.known_subjects().into_iter().filter(|s| !exams.iter().any(|e| &e.subject == s)).collect();
+        let mut others: Vec<String> = ch.known_subjects().into_iter().filter(|s| !exams.iter().any(|e| &e.subject == s)).collect();
+        sort_subjects(&mut others, st, |s| s, ch);
         if !others.is_empty() {
             ui.add_space(8.0);
             ui.label(RichText::new("Autres matières").color(theme::MUTED));
@@ -212,6 +236,78 @@ fn row(ui: &mut egui::Ui, ch: &Chrono, subject: &str, exam: Option<NaiveDate>, d
     None
 }
 
+/// Sélecteur de tri : critère + sens.
+fn sort_bar(ui: &mut egui::Ui, st: &mut RevUi) {
+    ui.horizontal(|ui| {
+        let nom = |t: Tri| match t {
+            Tri::Arrivee => "Ordre d'arrivée",
+            Tri::Temps => "Temps de révision",
+        };
+        egui::ComboBox::from_id_salt("rev_tri").selected_text(nom(st.tri)).width(150.0).show_ui(ui, |ui| {
+            for t in [Tri::Arrivee, Tri::Temps] {
+                ui.selectable_value(&mut st.tri, t, nom(t));
+            }
+        });
+        let (icone, aide) = if st.decroissant {
+            ("↓", "Décroissant (cliquer pour croissant)")
+        } else {
+            ("↑", "Croissant (cliquer pour décroissant)")
+        };
+        let page = super::page::is_page(ui.ctx());
+        let b = egui::Button::new(RichText::new(icone).font(bold(14.0))).min_size(if page { vec2(44.0, 36.0) } else { vec2(28.0, 22.0) });
+        if ui.add(b).on_hover_text(aide).clicked() {
+            st.decroissant = !st.decroissant;
+        }
+    });
+}
+
+/// Trie une liste de matières selon le réglage (tri stable : l'ordre d'arrivée sert de départage).
+fn sort_subjects<T>(v: &mut [T], st: &RevUi, name: impl Fn(&T) -> &str, ch: &Chrono) {
+    if st.tri == Tri::Temps {
+        v.sort_by_key(|x| ch.total(Some(name(x))));
+    }
+    if st.decroissant {
+        v.reverse();
+    }
+}
+
+// ---------------------------------------------------------------- notes
+
+/// Note libre de la matière (ce que l'on fait, où l'on en est). Enregistrée dès que le champ
+/// perd le focus ou que l'on change de matière ; synchronisée entre appareils.
+fn notes(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, subject: &str) {
+    let stored = ch.note(subject).to_string();
+    if st.note_subject != subject {
+        // autre matière : on enregistre l'ancienne note modifiée, puis on charge la nouvelle
+        if st.note_buf != st.note_base && !st.note_subject.is_empty() {
+            let (old, buf) = (st.note_subject.clone(), st.note_buf.clone());
+            ch.set_note(&old, &buf);
+        }
+        st.note_subject = subject.to_string();
+        st.note_buf = stored.clone();
+        st.note_base = stored.clone();
+    }
+    ui.label(RichText::new("NOTES").font(bold(11.5)).color(theme::DIM));
+    ui.add_space(2.0);
+    let r = ui.add(
+        egui::TextEdit::multiline(&mut st.note_buf)
+            .hint_text("Ce que tu fais sur cette matière : chapitre en cours, points à revoir…")
+            .desired_rows(4)
+            .desired_width(f32::INFINITY),
+    );
+    if !r.has_focus() {
+        if st.note_buf != st.note_base {
+            let buf = st.note_buf.clone();
+            ch.set_note(subject, &buf);
+            st.note_base = buf;
+        } else if stored != st.note_base {
+            // modifiée sur un autre appareil
+            st.note_buf = stored.clone();
+            st.note_base = stored;
+        }
+    }
+}
+
 // ---------------------------------------------------------------- chrono
 
 fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[ExamRef]) {
@@ -277,6 +373,8 @@ fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exam
 
     ui.add_space(10.0);
     time_picker(ui, ch, st);
+    ui.add_space(12.0);
+    notes(ui, ch, st, &subject);
 }
 
 /// Sélecteur de temps : −10 −5 −1 [valeur] +1 +5 +10, jour visé, puis « Appliquer ».

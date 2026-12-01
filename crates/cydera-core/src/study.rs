@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-pub const PARTS: [&str; 3] = ["Cours", "TD", "Annale"];
+pub const PARTS: [&str; 5] = ["Cours", "CM", "TD", "Projet", "Annale"];
 const CHECKPOINT_EVERY: u64 = 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -51,6 +51,9 @@ struct Data {
     sessions: Vec<Session>,
     /// Matières ajoutées à la main (hors examens de l'emploi du temps).
     custom: Vec<String>,
+    /// Notes par matière (projection du journal).
+    #[serde(default)]
+    notes: BTreeMap<String, String>,
     last: Option<(String, String)>,
 }
 
@@ -153,6 +156,7 @@ impl Chrono {
                 let st = j.state();
                 data.sessions = st.sessions;
                 data.custom = st.custom;
+                data.notes = st.notes;
                 (j, false)
             }
             _ => {
@@ -162,6 +166,9 @@ impl Chrono {
                 }
                 for c in &data.custom {
                     j.emit(Op::CustomAdd(c.clone()));
+                }
+                for (subject, text) in &data.notes {
+                    j.emit(Op::NoteSave { subject: subject.clone(), text: text.clone(), ts: 0 });
                 }
                 (j, true)
             }
@@ -175,7 +182,13 @@ impl Chrono {
             Op::SessionDel { id } => self.data.sessions.retain(|s| &s.id != id),
             Op::CustomAdd(c) => self.data.custom.push(c.clone()),
             Op::CustomDel(c) => self.data.custom.retain(|x| x != c),
-            _ => {} // opérations des notes : gérées par `grades::Book`
+            Op::NoteSave { subject, text, .. } if text.trim().is_empty() => {
+                self.data.notes.remove(subject);
+            }
+            Op::NoteSave { subject, text, .. } => {
+                self.data.notes.insert(subject.clone(), text.clone());
+            }
+            _ => {} // opérations des notes de cours : gérées par `grades::Book`
         }
         self.jr().emit(op);
     }
@@ -195,6 +208,22 @@ impl Chrono {
         let st = self.jr().state();
         self.data.sessions = st.sessions;
         self.data.custom = st.custom;
+        self.data.notes = st.notes;
+        self.save();
+    }
+
+    // ---------- notes par matière ----------
+    pub fn note(&self, subject: &str) -> &str {
+        self.data.notes.get(subject).map_or("", String::as_str)
+    }
+
+    /// Enregistre la note d'une matière (synchronisée ; un texte vide l'efface).
+    pub fn set_note(&mut self, subject: &str, text: &str) {
+        let text = text.trim_end();
+        if self.note(subject) == text {
+            return;
+        }
+        self.emit(Op::NoteSave { subject: subject.to_string(), text: text.to_string(), ts: chrono::Utc::now().timestamp_millis() });
         self.save();
     }
 
@@ -371,7 +400,7 @@ impl Chrono {
     /// Rejoue les appuis ▶/⏸ du widget, à leur heure. Renvoie vrai si l'état a changé.
     pub fn apply_widget(&mut self, cmds: Vec<(NaiveDateTime, widget::Cmd)>) -> bool {
         let before = (self.running(), self.data.sessions.len());
-        let subject = self.subject.clone();
+        let (subject, part) = (self.subject.clone(), self.part.clone());
         for (t, c) in cmds {
             match c {
                 widget::Cmd::Start => self.start_at(t),
@@ -382,9 +411,14 @@ impl Chrono {
                         self.select(&m, &part, false);
                     }
                 }
+                widget::Cmd::Part(p) => {
+                    if let (true, Some(s)) = (PARTS.contains(&p.as_str()), self.subject.clone()) {
+                        self.select(&s, &p, false);
+                    }
+                }
             }
         }
-        before != (self.running(), self.data.sessions.len()) || subject != self.subject
+        before != (self.running(), self.data.sessions.len()) || subject != self.subject || part != self.part
     }
 
     /// État affiché par le widget « Chrono ».
@@ -399,6 +433,7 @@ impl Chrono {
             start_ms: if self.running() { widget::to_ms(self.start_dt) } else { 0 },
             day: d.to_string(),
             subjects: self.known_subjects(),
+            parts: PARTS.iter().map(|p| p.to_string()).collect(),
         }
     }
 
@@ -482,6 +517,7 @@ impl Chrono {
             self.emit(Op::SessionDel { id });
         }
         self.emit(Op::CustomDel(subject.to_string()));
+        self.set_note(subject, "");
         if self.subject.as_deref() == Some(subject) {
             self.subject = None;
         }

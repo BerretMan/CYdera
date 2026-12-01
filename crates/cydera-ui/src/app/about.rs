@@ -31,7 +31,8 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(420.0_f32.min(ctx.content_rect().width() - 24.0));
-        ui::page::show(ctx, egui::Id::new("about"), "À propos", win, Some(&mut open), true, |ui| {
+        let hauteur = (ctx.content_rect().height() - 110.0).max(200.0);
+        let mut contenu = |ui: &mut egui::Ui| {
             ui.label(RichText::new("CYDERA").font(bold(30.0)));
             ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::DIM));
             ui.add_space(6.0);
@@ -102,6 +103,19 @@ impl App {
                     ui.label(RichText::new(v).font(regular(12.5)).color(theme::MUTED));
                 }
             });
+        };
+        // Téléphone : la page défile d'elle-même. Bureau : la fenêtre a une hauteur bornée, le contenu défile dedans.
+        ui::page::show(ctx, egui::Id::new("about"), "À propos", win, Some(&mut open), true, |ui| {
+            if ui::page::is_page(ui.ctx()) {
+                contenu(ui);
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("about_scroll")
+                    .max_height(hauteur)
+                    .min_scrolled_height(hauteur)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| contenu(ui));
+            }
         });
         if !open {
             self.show_about = false;

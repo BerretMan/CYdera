@@ -143,10 +143,22 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
                     let (ya, yb) = (y_of(a.end), y_of(b.start));
                     let h = yb - ya;
                     if h >= 22.0 {
-                        let r =
-                            Rect::from_center_size(pos2(col_x(i) + col_w / 2.0, (ya + yb) / 2.0), vec2(col_w - 8.0, (h - 6.0).min(36.0)));
-                        if lunch_pill(ui, r, gap, ui.id().with(("lunch", i))) {
-                            action = Some(Action::Restos);
+                        let centre = pos2(col_x(i) + col_w / 2.0, (ya + yb) / 2.0);
+                        // Un seul bouton resto dans la semaine (colonne d'aujourd'hui) : cinq boutons identiques
+                        // surchargeaient la grille. Les autres jours gardent une simple mention de la pause.
+                        if d == today {
+                            let r = Rect::from_center_size(centre, vec2(col_w - 8.0, (h - 6.0).min(36.0)));
+                            if lunch_pill(ui, r, gap, ui.id().with(("lunch", i))) {
+                                action = Some(Action::Restos);
+                            }
+                        } else {
+                            painter.text(
+                                centre,
+                                Align2::CENTER_CENTER,
+                                format!("Pause déj · {}", fmt_duration(gap)),
+                                theme::regular(12.0),
+                                theme::DIM,
+                            );
                         }
                     }
                 }

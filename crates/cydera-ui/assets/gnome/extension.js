@@ -32,7 +32,7 @@ function pendingCmds() {
         const en = Gio.File.new_for_path(CMDS).enumerate_children('standard::name', 0, null);
         let info;
         while ((info = en.next_file(null)) !== null) {
-            const m = info.get_name().match(/^(\d+)-[^.]*\.(start|pause|select)$/);
+            const m = info.get_name().match(/^(\d+)-[^.]*\.(start|pause|select|part)$/);
             if (m) out.push([parseInt(m[1]), m[2]]);
         }
     } catch (_e) { /* dossier absent : rien en attente */ }
@@ -76,7 +76,7 @@ export default class CyderaChrono extends Extension {
         if (!st) return null;
         if (st.day !== today()) st.today_secs = 0;
         for (const [ms, cmd] of pendingCmds()) {
-            if (cmd === 'select') continue;
+            if (cmd === 'select' || cmd === 'part') continue;
             if (!st.subject) break;
             if (cmd === 'start' && !st.running) {
                 st.running = true;
@@ -105,7 +105,7 @@ export default class CyderaChrono extends Extension {
         let subject = st.subject.toUpperCase();
         if (subject.length > MAX_SUBJECT) subject = `${subject.slice(0, MAX_SUBJECT - 1)}…`;
         this._icon.set_text(st.running ? '⏸' : '▶');
-        this._label.set_text(`${hms(secs)} · ${subject}`);
+        this._label.set_text(`${hms(secs)} · ${subject}${st.part ? ` (${st.part})` : ''}`);
         if (st.running)
             this._button.add_style_pseudo_class('active');
         else
@@ -117,7 +117,8 @@ export default class CyderaChrono extends Extension {
     _rebuildMenu(st) {
         const menu = this._button.menu;
         const subjects = st?.subjects ?? [];
-        const key = JSON.stringify([subjects, st?.subject ?? '', st?.running ?? false]);
+        const parts = st?.parts ?? [];
+        const key = JSON.stringify([subjects, parts, st?.subject ?? '', st?.part ?? '', st?.running ?? false]);
         if (key !== this._menuKey && !menu.isOpen) {
             this._menuKey = key;
             menu.removeAll();
@@ -126,11 +127,20 @@ export default class CyderaChrono extends Extension {
                 t.connect('activate', () => this._toggle());
                 menu.addMenuItem(t);
                 menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+                // partie travaillée : cours, CM, TD, projet…
+                for (const p of parts) {
+                    const item = new PopupMenu.PopupMenuItem(p);
+                    item.setOrnament(p === st.part ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
+                    item.connect('activate', () => this._write('part', p));
+                    menu.addMenuItem(item);
+                }
+                if (parts.length)
+                    menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
             }
             for (const m of subjects) {
                 const item = new PopupMenu.PopupMenuItem(m);
                 item.setOrnament(m === st.subject ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
-                item.connect('activate', () => this._select(m));
+                item.connect('activate', () => this._write('select', m));
                 menu.addMenuItem(item);
             }
             if (subjects.length)
@@ -141,12 +151,13 @@ export default class CyderaChrono extends Extension {
         }
     }
 
-    _select(subject) {
+    // Dépose une commande « select » (matière) ou « part » (partie) dont le contenu est `value`.
+    _write(kind, value) {
         GLib.mkdir_with_parents(CMDS, 0o755);
         const name = `${Date.now()}-${GLib.random_int_range(0, 1000000)}`;
         const tmp = GLib.build_filenamev([CMDS, `${name}.tmp`]);
-        GLib.file_set_contents(tmp, subject);
-        Gio.File.new_for_path(tmp).move(Gio.File.new_for_path(GLib.build_filenamev([CMDS, `${name}.select`])),
+        GLib.file_set_contents(tmp, value);
+        Gio.File.new_for_path(tmp).move(Gio.File.new_for_path(GLib.build_filenamev([CMDS, `${name}.${kind}`])),
             Gio.FileCopyFlags.OVERWRITE, null, null);
     }
 

@@ -63,4 +63,17 @@ fn widget_app_fermee() {
     assert!(ch.widget_state().subjects.contains(&"Info".to_string()));
     assert!(ch.apply_widget(vec![(now(), widget::Cmd::Select("Info".into()))]));
     assert_eq!((ch.subject.as_deref(), ch.part.as_str()), (Some("Info"), "TD"));
+
+    // Changement de partie (CM, Projet…) depuis la barre ; une partie inconnue est ignorée.
+    assert!(ch.widget_state().parts.contains(&"Projet".to_string()));
+    assert!(ch.apply_widget(vec![(now(), widget::Cmd::Part("Projet".into()))]));
+    assert_eq!((ch.subject.as_deref(), ch.part.as_str()), (Some("Info"), "Projet"));
+    assert!(!ch.apply_widget(vec![(now(), widget::Cmd::Part("Bidon".into()))]));
+    assert_eq!(ch.part, "Projet");
+
+    // Notes par matière : enregistrées, effacées avec un texte vide.
+    ch.set_note("Info", "Chapitre 3 en cours");
+    assert_eq!(ch.note("Info"), "Chapitre 3 en cours");
+    ch.set_note("Info", "");
+    assert_eq!(ch.note("Info"), "");
 }
