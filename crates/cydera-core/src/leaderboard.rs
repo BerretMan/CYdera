@@ -44,6 +44,8 @@ pub struct Privacy {
     pub serie: bool,
     /// Compter les minutes ajoutées/retirées à la main (hors chrono).
     pub compter_manuel: bool,
+    /// L'élève a supprimé son inscription : l'inscription automatique ne la refait pas toute seule.
+    pub desinscrit: bool,
 }
 
 impl Default for Privacy {
@@ -58,6 +60,7 @@ impl Default for Privacy {
             horaires: false,
             serie: false,
             compter_manuel: true,
+            desinscrit: false,
         }
     }
 }

@@ -14,10 +14,6 @@ const PUSH_EVERY: u64 = 600;
 enum Msg {
     /// Inscription automatique avec la messagerie.
     Auto(Result<Compte, String>),
-    /// Nom et prénom lus dans la messagerie (`None` : on s'en remet à l'adresse), puis démarrage de l'inscription.
-    Ident(Option<(String, String)>),
-    Start(Result<api::Start, String>),
-    Verify(Result<Compte, String>),
     Top(Result<Top, String>),
     Profil(String, Result<Profil, String>),
     Pushed(Result<(), String>),
@@ -39,11 +35,6 @@ pub struct Classement {
     compte: Option<Compte>,
     vue: Vue,
     // connexion
-    email: String,
-    /// Prénom et nom complets trouvés dans la messagerie pendant l'inscription en cours.
-    ident: (String, String),
-    code: String,
-    code_envoye: bool,
     busy: bool,
     error: Option<String>,
     /// Dernière tentative d'inscription automatique (une toutes les 5 min au plus).
@@ -70,10 +61,6 @@ impl Classement {
             rx,
             compte: Compte::load(),
             vue: Vue::Top,
-            email: String::new(),
-            ident: Default::default(),
-            code: String::new(),
-            code_envoye: false,
             busy: false,
             error: None,
             auto_essai: None,
@@ -148,29 +135,6 @@ impl Classement {
                     self.connecte(c, cfg);
                 }
                 Msg::Auto(Err(e)) => self.error = Some(format!("Inscription automatique impossible : {e}")),
-                Msg::Ident(n) => {
-                    self.ident = n.unwrap_or_default();
-                    self.busy = true;
-                    let (url, email, (p, n)) = (cfg.classement_url.clone(), self.email.trim().to_lowercase(), self.ident.clone());
-                    self.spawn(ctx, async move { Msg::Start(api::start(&url, &email, &p, &n).await) });
-                    continue;
-                }
-                Msg::Start(Ok(s)) => match (s.token, s.id) {
-                    (Some(token), Some(id)) => self.connecte(
-                        Compte {
-                            email: self.email.trim().to_lowercase(),
-                            prenom: self.ident.0.clone(),
-                            nom: self.ident.1.clone(),
-                            id,
-                            token,
-                            verified: s.verified,
-                        },
-                        cfg,
-                    ),
-                    _ => self.code_envoye = s.verification,
-                },
-                Msg::Start(Err(e)) | Msg::Verify(Err(e)) => self.error = Some(e),
-                Msg::Verify(Ok(c)) => self.connecte(c, cfg),
                 Msg::Top(r) => {
                     self.top_pending = false;
                     match r {
@@ -186,10 +150,10 @@ impl Classement {
                 Msg::Deleted(Ok(())) => {
                     Compte::forget();
                     self.compte = None;
-                    cfg.classement = Privacy::default();
+                    // Désinscription voulue : l'inscription automatique ne la défait pas.
+                    cfg.classement = Privacy { participe: false, desinscrit: true, ..Privacy::default() };
                     cfg.save();
                     self.top = None;
-                    self.code_envoye = false;
                     self.confirm_delete = false;
                 }
                 Msg::Deleted(Err(e)) => self.error = Some(e),
@@ -200,6 +164,7 @@ impl Classement {
             && !self.busy
             && !cfg.classement_url.is_empty()
             && !cfg.mail_user.is_empty()
+            && !cfg.classement.desinscrit
             && self.auto_essai.is_none_or(|t| t.elapsed().as_secs() >= 300)
             && let Some(pwd) = crate::config::load_mail_password()
         {
@@ -220,17 +185,12 @@ impl Classement {
         c.save();
         self.compte = Some(c);
         self.error = None;
-        self.code.clear();
-        self.code_envoye = false;
         cfg.save();
     }
 
     pub fn window(&mut self, ctx: &egui::Context, cfg: &mut Config, chrono: &Chrono) {
         if !self.show {
             return;
-        }
-        if self.email.is_empty() {
-            self.email = if cfg.mail_user.contains('@') { cfg.mail_user.clone() } else { format!("{}@etu.cyu.fr", cfg.mail_user) };
         }
         let mut open = true;
         let win = egui::Window::new(RichText::new("Classement").font(bold(18.0)))
@@ -268,74 +228,34 @@ impl Classement {
         self.show = open;
     }
 
-    fn connexion(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config) {
-        ui.label(RichText::new("Rejoindre le classement").font(bold(20.0)));
+    /// Pas de saisie : l'inscription se fait toute seule avec la messagerie (voir `poll`). Cet écran n'affiche que l'état.
+    fn connexion(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, cfg: &mut Config) {
+        ui.label(RichText::new("Classement").font(bold(20.0)));
         ui.add_space(6.0);
-        ui.add(
-            egui::Label::new(
-                RichText::new(
-                    "Compare ton temps de révision avec les autres élèves. L'inscription est automatique avec ta messagerie ; si elle échoue, \
-                     saisis ton adresse. Seul ton total de la semaine est visible par défaut : tu choisis le reste (matières, horaires, série) dans les réglages \
-                     et tu peux tout supprimer à tout moment. \
-                     Ton nom et prénom viennent de ta messagerie CYU ; le serveur n'en garde qu'une empreinte.",
-                )
-                .color(theme::MUTED),
-            )
-            .wrap(),
-        );
-        ui.add_space(10.0);
-        ui.label(RichText::new("ADRESSE CYU").font(bold(11.5)).color(theme::DIM));
-        ui.add_enabled(
-            !self.code_envoye,
-            egui::TextEdit::singleline(&mut self.email).hint_text("ton adresse @etu.cyu.fr").desired_width(f32::INFINITY),
-        );
-        ui.add_space(6.0);
-        let page = crate::ui::page::is_page(ctx);
-        let h = if page { 46.0 } else { 30.0 };
-        if self.code_envoye {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(
-                        "Un code à 6 chiffres vient d'être envoyé à cette adresse : lis-le dans l'écran Mails (pense au dossier Spam).",
-                    )
-                    .color(theme::MUTED),
-                )
-                .wrap(),
-            );
-            ui.add(egui::TextEdit::singleline(&mut self.code).hint_text("Code").desired_width(160.0));
-            ui.horizontal(|ui| {
-                let b = egui::Button::new("Valider").min_size(egui::vec2(120.0, h));
-                if ui.add_enabled(!self.busy && self.code.trim().len() == 6, b).clicked() {
-                    self.busy = true;
-                    let (url, email, code) = (cfg.classement_url.clone(), self.email.trim().to_lowercase(), self.code.trim().to_string());
-                    let (p, n) = self.ident.clone();
-                    self.spawn(ctx, async move { Msg::Verify(api::verify(&url, &email, &p, &n, &code).await) });
-                }
-                if ui.add(egui::Button::new("Changer d'adresse").min_size(egui::vec2(0.0, h))).clicked() {
-                    self.code_envoye = false;
-                }
-            });
-        } else {
-            let b = egui::Button::new("Continuer").min_size(egui::vec2(160.0, h));
-            if ui.add_enabled(!self.busy && self.email.contains('@'), b).clicked() {
-                self.busy = true;
-                self.error = None;
-                // Le nom complet vient du profil de la messagerie : l'adresse (`e-lserrano@…`) ne le donne pas toujours.
-                let (host, user) = (cfg.mail_host.clone(), cfg.mail_user.clone());
-                let pwd = crate::config::load_mail_password();
-                self.spawn(ctx, async move {
-                    let n = match pwd {
-                        Some(p) if !user.is_empty() => {
-                            cydera_core::mail::identite(&host, &user, &p).await.ok().flatten().map(|i| (i.prenom, i.nom))
-                        }
-                        _ => None,
-                    };
-                    Msg::Ident(n)
-                });
+        let h = if crate::ui::page::is_page(ctx) { 46.0 } else { 30.0 };
+        let muted = |t: &str| egui::Label::new(RichText::new(t).color(theme::MUTED)).wrap();
+        if cfg.classement.desinscrit {
+            ui.add(muted("Tu as supprimé ton inscription : tu n'apparais plus dans le classement."));
+            ui.add_space(8.0);
+            if ui.add(egui::Button::new("Me réinscrire").min_size(egui::vec2(160.0, h))).clicked() {
+                cfg.classement = Privacy::default();
+                cfg.save();
+                self.auto_essai = None;
             }
-        }
-        if self.busy {
-            ui.spinner();
+        } else if cfg.mail_user.is_empty() || crate::config::load_mail_password().is_none() {
+            ui.add(muted("Connecte-toi d'abord à ta messagerie (écran Mails) : ton inscription au classement se fera alors toute seule."));
+        } else {
+            ui.add(muted(
+                "Inscription en cours avec ta messagerie CYU… Seul ton total de la semaine est visible par défaut ; \
+                 tu choisis le reste dans les réglages et tu peux tout supprimer à tout moment.",
+            ));
+            ui.add_space(8.0);
+            if self.busy {
+                ui.spinner();
+            } else if ui.add(egui::Button::new("Réessayer").min_size(egui::vec2(160.0, h))).clicked() {
+                self.error = None;
+                self.auto_essai = None;
+            }
         }
     }
 
