@@ -24,7 +24,7 @@ export interface D1Like {
 }
 
 const MAX_DAY = 16 * 3600;
-const WEEKS = 8;
+const KEEP_DAYS = 190; // un semestre + marge
 const EMAIL_RE = /^[a-z0-9][a-z0-9._-]{0,63}@(etu\.)?cyu\.fr$/;
 
 const json = (body: unknown, status = 200) =>
@@ -73,12 +73,30 @@ export function namesFrom(email: string, b: { prenom?: unknown; nom?: unknown })
   return nameFromEmail(email);
 }
 
+const cleanProof = (v: unknown): string | null => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
+
 /** Lundi (YYYY-MM-DD) de la semaine de `d`. */
 export function weekStart(d: string): string {
   const t = new Date(d + "T00:00:00Z");
   const back = (t.getUTCDay() + 6) % 7;
   t.setUTCDate(t.getUTCDate() - back);
   return t.toISOString().slice(0, 10);
+}
+export type Period = "day" | "week" | "month" | "semester";
+/** Bornes (incluses) de la période contenant `d` : jour, semaine (lundi→dimanche), mois civil, semestre (sept→janv ou févr→août). */
+export function periodRange(period: Period, d: string): [string, string] {
+  const [y, m] = d.split("-").map(Number);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const lastDay = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).getUTCDate(); // mm 1..12
+  switch (period) {
+    case "day": return [d, d];
+    case "week": { const w = weekStart(d); return [w, addDays(w, 6)]; }
+    case "month": return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(lastDay(y, m))}`];
+    case "semester":
+      if (m >= 9) return [`${y}-09-01`, `${y + 1}-01-31`];
+      if (m === 1) return [`${y - 1}-09-01`, `${y}-01-31`];
+      return [`${y}-02-01`, `${y}-08-31`];
+  }
 }
 const addDays = (d: string, n: number) => {
   const t = new Date(d + "T00:00:00Z");
@@ -113,21 +131,28 @@ async function sendMail(env: Env, to: string, code: string) {
   if (!r.ok) throw new Error("envoi du mail impossible");
 }
 
-async function newAccount(env: Env, email: string, names: [string, string], verified: number, now: number): Promise<{ id: string; token: string }> {
+async function newAccount(env: Env, email: string, names: [string, string], verified: number, now: number, proof: string | null): Promise<{ id: string; token: string }> {
   const eh = await sha256(email);
   const token = rand(32);
   const th = await sha256(token);
-  const old = await env.DB.prepare("SELECT id, verified FROM accounts WHERE email_hash = ?").bind(eh).first<{ id: string; verified: number }>();
+  const ph = proof ? await sha256(proof) : null;
+  const old = await env.DB.prepare("SELECT id, verified, proof_hash FROM accounts WHERE email_hash = ?").bind(eh).first<{ id: string; verified: number; proof_hash: string | null }>();
   if (old) {
-    // Sans vérification par mail, rien ne prouve que c'est le même élève : on refuse de reprendre le compte.
-    if (!verified || !old.verified) throw new Error("adresse déjà utilisée");
-    await env.DB.batch([env.DB.prepare("INSERT INTO tokens (token_hash, account_id) VALUES (?,?)").bind(th, old.id)]);
+    // Reprise du compte depuis un nouvel appareil : par le code reçu par mail, ou par la preuve d'accès à la boîte
+    // (identifiant interne Zimbra, que seul le titulaire peut lire). Un ancien compte sans preuve l'adopte à la première reprise.
+    const byMail = !!verified && !!old.verified;
+    const byProof = !!ph && (old.proof_hash === ph || (!old.proof_hash && !old.verified));
+    if (!byMail && !byProof) throw new Error("adresse déjà utilisée");
+    const st = [env.DB.prepare("INSERT INTO tokens (token_hash, account_id) VALUES (?,?)").bind(th, old.id)];
+    if (ph && !old.proof_hash) st.push(env.DB.prepare("UPDATE accounts SET proof_hash = ? WHERE id = ?").bind(ph, old.id));
+    await env.DB.batch(st);
     return { id: old.id, token };
   }
+  if (!verified && !ph) throw new Error("adresse sans preuve d'accès à la boîte");
   const id = rand(8);
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO accounts (id, email_hash, prenom, nom, display, verified, updated_at) VALUES (?,?,?,?,?,?,?)")
-      .bind(id, eh, names[0], names[1], `${names[0]} ${names[1].charAt(0)}.`, verified, now),
+    env.DB.prepare("INSERT INTO accounts (id, email_hash, prenom, nom, display, verified, updated_at, proof_hash) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(id, eh, names[0], names[1], `${names[0]} ${names[1].charAt(0)}.`, verified, now, ph),
     env.DB.prepare("INSERT INTO tokens (token_hash, account_id) VALUES (?,?)").bind(th, id),
   ]);
   return { id, token };
@@ -141,14 +166,14 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "GET,POST,PUT,DELETE" } });
 
     if (path === "/auth/start" && req.method === "POST") {
-      const b = (await req.json()) as { email?: string; prenom?: string; nom?: string };
+      const b = (await req.json()) as { email?: string; prenom?: string; nom?: string; proof?: string };
       const email = String(b.email ?? "").trim().toLowerCase();
       if (!EMAIL_RE.test(email)) return err(400, "adresse CYU invalide (…@etu.cyu.fr)");
       const names = namesFrom(email, b);
       if (!names) return err(400, "nom et prénom introuvables : ouvre d'abord l'écran Mails");
       if (!env.BREVO_API_KEY && !env.SEND_MAIL) {
         // Mode « non vérifié » : pas d'envoi de mail possible.
-        try { const a = await newAccount(env, email, names, 0, now); return json({ token: a.token, id: a.id, verified: false }); }
+        try { const a = await newAccount(env, email, names, 0, now, cleanProof(b.proof)); return json({ token: a.token, id: a.id, verified: false }); }
         catch (e) { return err(409, (e as Error).message); }
       }
       const eh = await sha256(email);
@@ -169,7 +194,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/auth/verify" && req.method === "POST") {
-      const b = (await req.json()) as { email?: string; code?: string; prenom?: string; nom?: string };
+      const b = (await req.json()) as { email?: string; code?: string; prenom?: string; nom?: string; proof?: string };
       const email = String(b.email ?? "").trim().toLowerCase();
       if (!EMAIL_RE.test(email)) return err(400, "adresse CYU invalide");
       const names = namesFrom(email, b);
@@ -182,19 +207,22 @@ export async function handle(req: Request, env: Env): Promise<Response> {
         return err(400, "code incorrect");
       }
       await env.DB.prepare("DELETE FROM codes WHERE email_hash = ?").bind(eh).run();
-      const a = await newAccount(env, email, names, 1, now);
+      const a = await newAccount(env, email, names, 1, now, cleanProof(b.proof));
       return json({ token: a.token, id: a.id, verified: true });
     }
 
     if (path === "/top" && req.method === "GET") {
       const today = new Date(now).toISOString().slice(0, 10);
-      const wk = weekStart(isDay(url.searchParams.get("week")) ? url.searchParams.get("week")! : today);
+      const per = url.searchParams.get("period") ?? "week";
+      if (!["day", "week", "month", "semester"].includes(per)) return err(400, "période invalide");
+      const raw = url.searchParams.get("date") ?? url.searchParams.get("week");
+      const [from, to] = periodRange(per as Period, isDay(raw) ? raw : today);
       const rows = await env.DB.prepare(
         `SELECT a.id, a.display, a.verified, SUM(d.secs) AS secs FROM accounts a JOIN days d ON d.account_id = a.id
          WHERE a.participe = 1 AND a.is_public = 1 AND a.show_total = 1 AND d.day >= ? AND d.day <= ?
          GROUP BY a.id HAVING secs > 0 ORDER BY secs DESC, a.id LIMIT 100`,
-      ).bind(wk, addDays(wk, 6)).all<{ id: string; display: string; verified: number; secs: number }>();
-      return json({ week: wk, entries: rows.results.map((r) => ({ id: r.id, name: r.display, verified: !!r.verified, secs: r.secs })) });
+      ).bind(from, to).all<{ id: string; display: string; verified: number; secs: number }>();
+      return json({ period: per, from, to, week: from, entries: rows.results.map((r) => ({ id: r.id, name: r.display, verified: !!r.verified, secs: r.secs })) });
     }
 
     const m = /^\/u\/([0-9a-f]{16})$/.exec(path);
@@ -232,24 +260,31 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const on = !!b.participe;
       const display = String(b.display ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 40) || `${a.prenom} ${a.nom.charAt(0)}.`;
       const f = (v: unknown) => (on && v ? 1 : 0);
-      const lo = addDays(weekStart(new Date(now).toISOString().slice(0, 10)), -7 * (WEEKS - 1));
+      const lo = addDays(new Date(now).toISOString().slice(0, 10), -KEEP_DAYS);
       const hi = addDays(new Date(now).toISOString().slice(0, 10), 1);
       const st = [
-        env.DB.prepare("DELETE FROM days WHERE account_id = ?").bind(a.id),
         env.DB.prepare(
           "UPDATE accounts SET display=?, participe=?, is_public=?, show_total=?, show_subjects=?, show_hours=?, show_streak=?, streak=?, updated_at=? WHERE id=?",
         ).bind(display, on ? 1 : 0, f(b.public), f(b.total), f(b.subjects), f(b.hours), f(b.streak), on && b.streak && Number.isInteger(b.payload?.streak) ? b.payload!.streak! : null, now, a.id),
       ];
+      const kept: string[] = [];
       if (on) {
-        for (const d of (b.payload?.days ?? []).slice(0, WEEKS * 7)) {
+        for (const d of (b.payload?.days ?? []).slice(0, KEEP_DAYS + 2)) {
           if (!isDay(d.day) || d.day < lo || d.day > hi) continue;
           const secs = Math.max(0, Math.min(MAX_DAY, Math.trunc(Number(d.secs) || 0)));
           const subj = b.subjects && d.subjects && typeof d.subjects === "object" && !Array.isArray(d.subjects) ? Object.fromEntries(Object.entries(d.subjects).slice(0, 40).map(([k, v]) => [k.slice(0, 60), Math.max(0, Math.trunc(Number(v) || 0))])) : null;
           const hrs = b.hours && Array.isArray(d.hours) && d.hours.length === 24 ? d.hours.map((v) => Math.max(0, Math.min(3600, Math.trunc(Number(v) || 0)))) : null;
-          st.push(env.DB.prepare("INSERT OR REPLACE INTO days (account_id, day, secs, subjects, hours) VALUES (?,?,?,?,?)")
+          kept.push(d.day);
+          // N'écrit que ce qui a changé (limite d'écritures de D1).
+          st.push(env.DB.prepare(
+            `INSERT INTO days (account_id, day, secs, subjects, hours) VALUES (?,?,?,?,?)
+             ON CONFLICT(account_id, day) DO UPDATE SET secs = excluded.secs, subjects = excluded.subjects, hours = excluded.hours
+             WHERE secs IS NOT excluded.secs OR subjects IS NOT excluded.subjects OR hours IS NOT excluded.hours`)
             .bind(a.id, d.day, b.total ? secs : 0, subj && JSON.stringify(subj), hrs && JSON.stringify(hrs)));
         }
       }
+      // Jours qui ne figurent plus dans l'envoi (retrait, aspect masqué) : effacés.
+      st.push(env.DB.prepare(`DELETE FROM days WHERE account_id = ? AND day NOT IN (SELECT value FROM json_each(?))`).bind(a.id, JSON.stringify(kept)));
       await env.DB.batch(st);
       return json({ ok: true, id: a.id });
     }

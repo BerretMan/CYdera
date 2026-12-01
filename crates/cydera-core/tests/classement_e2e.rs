@@ -26,10 +26,10 @@ fn de_bout_en_bout() {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let email = "test.eleve@etu.cyu.fr";
-        let s = api::start(&url, email, "", "").await.unwrap();
+        let s = api::start(&url, email, "", "", "").await.unwrap();
         assert!(s.verification);
         let code = reqwest::get(format!("{url}/__last_code")).await.unwrap().text().await.unwrap();
-        let c = api::verify(&url, email, "", "", &code).await.unwrap();
+        let c = api::verify(&url, email, "", "", "", &code).await.unwrap();
         assert!(c.verified);
 
         let today = chrono::Utc::now().date_naive();
@@ -39,8 +39,7 @@ fn de_bout_en_bout() {
         let body = api::push_body("Test E.", &p, &payload);
         api::push(&url, &c.token, body).await.unwrap();
 
-        let week = cydera_core::stats::week_start(today).format("%Y-%m-%d").to_string();
-        let top = api::top(&url, &week).await.unwrap();
+        let top = api::top(&url, api::Periode::Semaine, today).await.unwrap();
         let e = top.entries.iter().find(|e| e.id == c.id).expect("présent au classement");
         assert_eq!(e.secs, 7200);
         assert_eq!(e.name, "Test E.");
@@ -53,7 +52,7 @@ fn de_bout_en_bout() {
         let p2 = Privacy { profil_public: false, ..p };
         api::push(&url, &c.token, api::push_body("Test E.", &p2, &payload)).await.unwrap();
         assert!(api::profil(&url, &c.id).await.unwrap().private);
-        assert!(api::top(&url, &week).await.unwrap().entries.iter().all(|e| e.id != c.id));
+        assert!(api::top(&url, api::Periode::Semaine, today).await.unwrap().entries.iter().all(|e| e.id != c.id));
 
         api::delete_account(&url, &c.token).await.unwrap();
         assert!(api::push(&url, &c.token, api::push_body("x", &p2, &payload)).await.is_err());

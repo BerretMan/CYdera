@@ -135,18 +135,19 @@ async fn post<T: for<'a> Deserialize<'a>>(url: &str, path: &str, body: serde_jso
 }
 
 /// `prenom`/`nom` vides : le serveur les déduit de l'adresse (si elle a la forme `prenom.nom@…`).
-pub async fn start(url: &str, email: &str, prenom: &str, nom: &str) -> Result<Start, String> {
-    post(url, "/auth/start", serde_json::json!({ "email": email, "prenom": prenom, "nom": nom })).await
+pub async fn start(url: &str, email: &str, prenom: &str, nom: &str, proof: &str) -> Result<Start, String> {
+    post(url, "/auth/start", serde_json::json!({ "email": email, "prenom": prenom, "nom": nom, "proof": proof })).await
 }
 
-pub async fn verify(url: &str, email: &str, prenom: &str, nom: &str, code: &str) -> Result<Compte, String> {
+pub async fn verify(url: &str, email: &str, prenom: &str, nom: &str, proof: &str, code: &str) -> Result<Compte, String> {
     #[derive(Deserialize)]
     struct R {
         token: String,
         id: String,
         verified: bool,
     }
-    let r: R = post(url, "/auth/verify", serde_json::json!({ "email": email, "code": code, "prenom": prenom, "nom": nom })).await?;
+    let r: R = post(url, "/auth/verify", serde_json::json!({ "email": email, "code": code, "prenom": prenom, "nom": nom, "proof": proof }))
+        .await?;
     Ok(Compte {
         email: email.to_string(),
         prenom: prenom.to_string(),
@@ -189,12 +190,71 @@ pub async fn delete_account(url: &str, token: &str) -> Result<(), String> {
     parse::<serde_json::Value>(r).await.map(|_| ())
 }
 
-pub async fn top(url: &str, week: &str) -> Result<Top, String> {
-    // `week` = date AAAA-MM-JJ : on la valide plutôt que de l'encoder.
-    if !week.chars().all(|c| c.is_ascii_digit() || c == '-') || week.len() != 10 {
-        return Err("semaine invalide".into());
+/// Période d'un classement.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Periode {
+    Jour,
+    Semaine,
+    Mois,
+    Semestre,
+}
+
+impl Periode {
+    pub const ALL: [Periode; 4] = [Periode::Jour, Periode::Semaine, Periode::Mois, Periode::Semestre];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Periode::Jour => "Jour",
+            Periode::Semaine => "Semaine",
+            Periode::Mois => "Mois",
+            Periode::Semestre => "Semestre",
+        }
     }
-    let r = client()?.get(format!("{}/top?week={week}", base(url)?)).send().await.map_err(|e| format!("serveur injoignable : {e}"))?;
+
+    fn api(self) -> &'static str {
+        match self {
+            Periode::Jour => "day",
+            Periode::Semaine => "week",
+            Periode::Mois => "month",
+            Periode::Semestre => "semester",
+        }
+    }
+
+    /// Bornes (incluses) de la période qui contient `d`. Semestre : septembre→janvier ou février→août.
+    pub fn bornes(self, d: chrono::NaiveDate) -> (chrono::NaiveDate, chrono::NaiveDate) {
+        use chrono::{Datelike, Duration, NaiveDate};
+        let ymd = |y, m, j| NaiveDate::from_ymd_opt(y, m, j).unwrap_or(d);
+        let fin_mois = |y: i32, m: u32| if m == 12 { ymd(y + 1, 1, 1) } else { ymd(y, m + 1, 1) } - Duration::days(1);
+        match self {
+            Periode::Jour => (d, d),
+            Periode::Semaine => {
+                let l = d - Duration::days(d.weekday().num_days_from_monday() as i64);
+                (l, l + Duration::days(6))
+            }
+            Periode::Mois => (ymd(d.year(), d.month(), 1), fin_mois(d.year(), d.month())),
+            Periode::Semestre => match d.month() {
+                9..=12 => (ymd(d.year(), 9, 1), ymd(d.year() + 1, 1, 31)),
+                1 => (ymd(d.year() - 1, 9, 1), ymd(d.year(), 1, 31)),
+                _ => (ymd(d.year(), 2, 1), ymd(d.year(), 8, 31)),
+            },
+        }
+    }
+
+    /// Une période plus tôt / plus tard (ancre = un jour de la nouvelle période).
+    pub fn decale(self, d: chrono::NaiveDate, sens: i64) -> chrono::NaiveDate {
+        use chrono::Duration;
+        let (a, b) = self.bornes(d);
+        if sens < 0 { a - Duration::days(1) } else { b + Duration::days(1) }
+    }
+}
+
+pub async fn top(url: &str, periode: Periode, date: chrono::NaiveDate) -> Result<Top, String> {
+    let date = date.format("%Y-%m-%d");
+    let r = client()?
+        .get(format!("{}/top?period={}&date={date}", base(url)?, periode.api()))
+        .send()
+        .await
+        .map_err(|e| format!("serveur injoignable : {e}"))?;
     parse(r).await
 }
 
@@ -248,6 +308,13 @@ mod tests {
     }
 }
 
+/// Preuve d'accès à la boîte : empreinte de l'identifiant interne Zimbra. Elle permet de retrouver son compte
+/// depuis un autre appareil sans mail de confirmation ; le serveur n'en garde qu'une seconde empreinte.
+fn preuve(zimbra_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("cydera-v1:{zimbra_id}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Code à 6 chiffres d'un objet « Cydera : ton code 123456 ».
 fn code_dans_objet(subject: &str) -> Option<String> {
     let s = subject.trim();
@@ -260,12 +327,11 @@ fn code_dans_objet(subject: &str) -> Option<String> {
 pub async fn inscrire_auto(url: &str, host: &str, user: &str, pwd: &str) -> Result<Compte, String> {
     use crate::mail::{self, Folder, MsgAction};
     let id = mail::identite(host, user, pwd).await.map_err(|e| e.to_string())?;
-    let (email, prenom, nom) = match id {
-        Some(i) if !i.email.is_empty() => (i.email.to_lowercase(), i.prenom, i.nom),
-        Some(i) => (format!("{}@etu.cyu.fr", user.trim_end_matches("@etu.cyu.fr")), i.prenom, i.nom),
-        None => (if user.contains('@') { user.to_string() } else { format!("{user}@etu.cyu.fr") }, String::new(), String::new()),
-    };
-    let s = start(url, &email, &prenom, &nom).await?;
+    let Some(id) = id.filter(|i| !i.id.is_empty()) else { return Err("profil de la messagerie illisible".into()) };
+    let email = if id.email.is_empty() { format!("{}@etu.cyu.fr", user.trim_end_matches("@etu.cyu.fr")) } else { id.email.to_lowercase() };
+    let (prenom, nom) = (id.prenom, id.nom);
+    let proof = preuve(&id.id);
+    let s = start(url, &email, &prenom, &nom, &proof).await?;
     if let (Some(token), Some(id)) = (s.token, s.id) {
         return Ok(Compte { email, prenom, nom, id, token, verified: s.verified });
     }
@@ -274,7 +340,7 @@ pub async fn inscrire_auto(url: &str, host: &str, user: &str, pwd: &str) -> Resu
         for folder in [Folder::Inbox, Folder::Junk] {
             let hs = mail::list(host, user, pwd, folder, "Cydera", 10).await.map_err(|e| e.to_string())?;
             if let Some((h, code)) = hs.iter().find_map(|h| code_dans_objet(&h.subject).map(|c| (h, c))) {
-                let c = verify(url, &email, &prenom, &nom, &code).await?;
+                let c = verify(url, &email, &prenom, &nom, &proof, &code).await?;
                 let _ = mail::action(host, user, pwd, h.uid, MsgAction::Trash).await;
                 return Ok(c);
             }
@@ -285,7 +351,24 @@ pub async fn inscrire_auto(url: &str, host: &str, user: &str, pwd: &str) -> Resu
 
 #[cfg(test)]
 mod tests_auto {
-    use super::code_dans_objet;
+    use super::{Periode, code_dans_objet};
+    use chrono::NaiveDate;
+
+    fn d(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn bornes_des_periodes() {
+        assert_eq!(Periode::Semaine.bornes(d("2026-11-12")), (d("2026-11-09"), d("2026-11-15")));
+        assert_eq!(Periode::Mois.bornes(d("2026-12-05")), (d("2026-12-01"), d("2026-12-31")));
+        assert_eq!(Periode::Mois.bornes(d("2026-02-10")), (d("2026-02-01"), d("2026-02-28")));
+        assert_eq!(Periode::Semestre.bornes(d("2026-11-12")), (d("2026-09-01"), d("2027-01-31")));
+        assert_eq!(Periode::Semestre.bornes(d("2027-01-05")), (d("2026-09-01"), d("2027-01-31")));
+        assert_eq!(Periode::Semestre.bornes(d("2027-03-05")), (d("2027-02-01"), d("2027-08-31")));
+        assert_eq!(Periode::Mois.decale(d("2026-12-05"), -1), d("2026-11-30"));
+        assert_eq!(Periode::Semaine.decale(d("2026-11-12"), 1), d("2026-11-16"));
+    }
 
     #[test]
     fn code_extrait() {

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   show_hours INTEGER NOT NULL DEFAULT 0,
   show_streak INTEGER NOT NULL DEFAULT 0,
   streak INTEGER,
+  proof_hash TEXT,                 -- SHA-256 de la preuve d'accès à la boîte mail (reprise du compte sur un autre appareil)
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS days (

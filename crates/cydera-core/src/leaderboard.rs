@@ -3,7 +3,7 @@
 //! La confidentialité est appliquée **à la source** : ce qui est masqué n'est jamais calculé dans
 //! la charge utile, donc jamais envoyé. Les notes ne sortent jamais. Aucune entrée/sortie ici.
 
-use crate::stats::{split_days, streak, week_start};
+use crate::stats::{split_days, streak};
 use crate::study::{Session, SessionKind};
 use chrono::{Duration, NaiveDate, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 /// Plafond par jour accepté (cohérent avec la borne du serveur).
 pub const MAX_DAY_SECS: i64 = 16 * 3600;
 /// Nombre de semaines d'historique envoyées.
-pub const WEEKS: i64 = 8;
+/// Jours d'historique envoyés au serveur : un semestre et sa marge.
+pub const KEEP_DAYS: i64 = 190;
 
 /// Comment le nom est montré aux autres.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -88,13 +89,13 @@ pub struct Payload {
     pub streak: Option<u32>,
 }
 
-/// Construit la charge utile des `WEEKS` dernières semaines, filtrée par `p`.
+/// Construit la charge utile des `KEEP_DAYS` derniers jours, filtrée par `p`.
 /// Vide si l'utilisateur ne participe pas.
 pub fn build(sessions: &[Session], today: NaiveDate, p: &Privacy) -> Payload {
     if !p.participe {
         return Payload::default();
     }
-    let from = week_start(today) - Duration::weeks(WEEKS - 1);
+    let from = today - Duration::days(KEEP_DAYS);
     let mut days: BTreeMap<NaiveDate, DayAgg> = BTreeMap::new();
     for s in sessions {
         match s.kind {
@@ -257,8 +258,8 @@ mod tests {
     fn borne_journaliere_et_fenetre() {
         let s = [work("Maths", dt(10, 0, 0), dt(10, 23, 0)), work("Vieux", dt(1, 9, 0), dt(1, 10, 0))];
         let mut early = s[1].clone();
-        early.start -= Duration::weeks(12);
-        early.end -= Duration::weeks(12);
+        early.start -= Duration::weeks(30);
+        early.end -= Duration::weeks(30);
         let out = build(&[s[0].clone(), early], d(10), &all_on());
         assert_eq!(out.days.len(), 1);
         assert_eq!(out.days[0].secs, MAX_DAY_SECS);

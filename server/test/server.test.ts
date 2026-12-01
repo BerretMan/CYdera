@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handle, nameFromEmail, namesFrom, weekStart, type Env } from "../src/index.ts";
+import { handle, nameFromEmail, namesFrom, periodRange, weekStart, type Env } from "../src/index.ts";
 
 // Faux D1 au-dessus de node:sqlite.
 function makeDb() {
@@ -85,12 +85,41 @@ test("code expiré et trop d'essais", async () => {
   assert.equal((await t2.call("POST", "/auth/verify", { email: "a.b@etu.cyu.fr", code: t2.sent[0].code })).status, 400);
 });
 
-test("mode non vérifié sans clé mail", async () => {
+test("mode non vérifié : preuve d'accès à la boîte obligatoire et reprise du compte", async () => {
   const t = setup({ SEND_MAIL: undefined });
-  const a = await t.call("POST", "/auth/start", { email: "jean.dupont@etu.cyu.fr" });
+  const email = "e-lserrano@etu.cyu.fr", nm = { prenom: "Lucas", nom: "Serrano" };
+  const proof = "a".repeat(64), autre = "b".repeat(64);
+  assert.equal((await t.call("POST", "/auth/start", { email, ...nm })).status, 409); // sans preuve
+  const a = await t.call("POST", "/auth/start", { email, ...nm, proof });
   assert.equal(a.body.verified, false);
-  // pas de reprise d'un compte existant sans vérification
-  assert.equal((await t.call("POST", "/auth/start", { email: "jean.dupont@etu.cyu.fr" })).status, 409);
+  // autre appareil du même élève : même preuve → même compte, nouveau jeton
+  const b = await t.call("POST", "/auth/start", { email, ...nm, proof });
+  assert.equal(b.status, 200);
+  assert.equal(b.body.id, a.body.id);
+  assert.notEqual(b.body.token, a.body.token);
+  // quelqu'un d'autre : mauvaise preuve → refusé
+  assert.equal((await t.call("POST", "/auth/start", { email, ...nm, proof: autre })).status, 409);
+});
+
+test("périodes du classement", () => {
+  assert.deepEqual(periodRange("day", "2026-11-12"), ["2026-11-12", "2026-11-12"]);
+  assert.deepEqual(periodRange("week", "2026-11-12"), ["2026-11-09", "2026-11-15"]);
+  assert.deepEqual(periodRange("month", "2026-02-10"), ["2026-02-01", "2026-02-28"]);
+  assert.deepEqual(periodRange("semester", "2026-11-12"), ["2026-09-01", "2027-01-31"]);
+  assert.deepEqual(periodRange("semester", "2027-01-05"), ["2026-09-01", "2027-01-31"]);
+  assert.deepEqual(periodRange("semester", "2027-03-05"), ["2027-02-01", "2027-08-31"]);
+});
+
+test("/top par période", async () => {
+  const t = setup();
+  const a = await signup(t, "jean.dupont@etu.cyu.fr");
+  await t.call("PUT", "/me", priv({ payload: { days: [{ day: "2026-11-02", secs: 600 }, { day: "2026-11-12", secs: 1200 }] } }), a.token);
+  const secs = async (q: string) => (await t.call("GET", "/top?" + q)).body.entries[0]?.secs;
+  assert.equal(await secs("period=day&date=2026-11-12"), 1200);
+  assert.equal(await secs("period=week&date=2026-11-12"), 1200);
+  assert.equal(await secs("period=month&date=2026-11-12"), 1800);
+  assert.equal(await secs("period=semester&date=2026-11-12"), 1800);
+  assert.equal((await t.call("GET", "/top?period=year")).status, 400);
 });
 
 test("classement : seuls les profils publics avec total", async () => {

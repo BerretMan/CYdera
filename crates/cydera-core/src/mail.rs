@@ -590,6 +590,8 @@ async fn soap(s: &Session, name: &str, req: Value) -> Result<Value, Error> {
 /// Identité du titulaire de la boîte, telle que la messagerie la connaît.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Identite {
+    /// Identifiant interne du compte Zimbra : illisible pour les autres élèves, il sert de preuve d'accès à la boîte.
+    pub id: String,
     pub email: String,
     pub prenom: String,
     pub nom: String,
@@ -606,7 +608,8 @@ fn parse_identite(body: &Value) -> Option<Identite> {
         (Some(p), Some(n)) => (p, n),
         _ => split_nom_complet(&get("displayName").or_else(|| get("cn"))?)?,
     };
-    Some(Identite { email, prenom, nom })
+    let id = r.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    Some(Identite { id, email, prenom, nom })
 }
 
 fn split_nom_complet(full: &str) -> Option<(String, String)> {
@@ -1158,10 +1161,13 @@ mod tests {
 
     #[test]
     fn identite_zimbra() {
-        let v = serde_json::json!({"GetInfoResponse": {"name": "e-lserrano@etu.cyu.fr",
+        let v = serde_json::json!({"GetInfoResponse": {"id": "abc-123", "name": "e-lserrano@etu.cyu.fr",
             "attrs": {"_attrs": {"displayName": "Lucas SERRANO", "givenName": "Lucas", "sn": "Serrano"}}}});
         let i = parse_identite(&v).unwrap();
-        assert_eq!((i.prenom.as_str(), i.nom.as_str(), i.email.as_str()), ("Lucas", "Serrano", "e-lserrano@etu.cyu.fr"));
+        assert_eq!(
+            (i.prenom.as_str(), i.nom.as_str(), i.email.as_str(), i.id.as_str()),
+            ("Lucas", "Serrano", "e-lserrano@etu.cyu.fr", "abc-123")
+        );
         let v =
             serde_json::json!({"GetInfoResponse": {"name": "x@etu.cyu.fr", "attrs": {"_attrs": {"displayName": "Jean-Luc DE LA TOUR"}}}});
         assert_eq!(parse_identite(&v).map(|i| (i.prenom, i.nom)), Some(("Jean-Luc".into(), "De La Tour".into())));

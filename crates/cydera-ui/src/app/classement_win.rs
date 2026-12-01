@@ -5,7 +5,7 @@
 use super::*;
 use crate::config::Config;
 use crate::study::fmt_short;
-use cydera_core::classement::{self as api, Compte, Profil, Top};
+use cydera_core::classement::{self as api, Compte, Periode, Profil, Top};
 use cydera_core::leaderboard::{self, NomAffiche, Privacy};
 use std::collections::BTreeMap;
 
@@ -40,7 +40,9 @@ pub struct Classement {
     /// Dernière tentative d'inscription automatique (une toutes les 5 min au plus).
     auto_essai: Option<Instant>,
     // classement
-    semaine: NaiveDate,
+    periode: Periode,
+    /// Un jour de la période affichée.
+    ancre: NaiveDate,
     top: Option<Top>,
     top_pending: bool,
     profil: Option<(String, Result<Profil, String>)>,
@@ -64,7 +66,8 @@ impl Classement {
             busy: false,
             error: None,
             auto_essai: None,
-            semaine: crate::stats::week_start(now().date()),
+            periode: Periode::Semaine,
+            ancre: now().date(),
             top: None,
             top_pending: false,
             profil: None,
@@ -104,8 +107,8 @@ impl Classement {
 
     fn load_top(&mut self, ctx: &egui::Context, cfg: &Config) {
         self.top_pending = true;
-        let (url, week) = (cfg.classement_url.clone(), self.semaine.format("%Y-%m-%d").to_string());
-        self.spawn(ctx, async move { Msg::Top(api::top(&url, &week).await) });
+        let (url, periode, ancre) = (cfg.classement_url.clone(), self.periode, self.ancre);
+        self.spawn(ctx, async move { Msg::Top(api::top(&url, periode, ancre).await) });
     }
 
     /// Envoie les agrégats filtrés (ou le retrait si l'élève ne participe plus).
@@ -266,25 +269,43 @@ impl Classement {
         let page = crate::ui::page::is_page(ctx);
         let h = if page { 44.0 } else { 28.0 };
         ui.horizontal(|ui| {
-            let mut changed = false;
-            if ui.add(egui::Button::new("‹").min_size(egui::vec2(h, h))).clicked() {
-                self.semaine -= Duration::days(7);
-                changed = true;
-            }
-            let courante = crate::stats::week_start(now().date());
-            ui.label(RichText::new(format!("Semaine du {}", date_longue(self.semaine))).font(bold(15.0)));
-            if ui.add_enabled(self.semaine < courante, egui::Button::new("›").min_size(egui::vec2(h, h))).clicked() {
-                self.semaine += Duration::days(7);
-                changed = true;
-            }
-            if changed {
-                self.top = None;
+            for p in Periode::ALL {
+                if ui.add(egui::Button::new(p.label()).selected(self.periode == p).min_size(egui::vec2(0.0, h))).clicked()
+                    && self.periode != p
+                {
+                    self.periode = p;
+                    self.ancre = now().date();
+                    self.top = None;
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Button::new("Réglages").min_size(egui::vec2(0.0, h))).clicked() {
                     self.vue = Vue::Reglages;
                 }
             });
+        });
+        ui.horizontal(|ui| {
+            let mut changed = false;
+            let (a, b) = self.periode.bornes(self.ancre);
+            let (courant_a, _) = self.periode.bornes(now().date());
+            if ui.add(egui::Button::new("‹").min_size(egui::vec2(h, h))).clicked() {
+                self.ancre = self.periode.decale(self.ancre, -1);
+                changed = true;
+            }
+            let titre = match self.periode {
+                Periode::Jour => date_longue(a),
+                Periode::Semaine => format!("Semaine du {}", date_longue(a)),
+                Periode::Mois => format!("{} {}", crate::ui::capitalize(crate::ui::mois(a)), a.year()),
+                Periode::Semestre => format!("{} → {}", date_longue(a), date_longue(b)),
+            };
+            ui.add(egui::Label::new(RichText::new(titre).font(bold(15.0))).truncate());
+            if ui.add_enabled(a < courant_a, egui::Button::new("›").min_size(egui::vec2(h, h))).clicked() {
+                self.ancre = self.periode.decale(self.ancre, 1);
+                changed = true;
+            }
+            if changed {
+                self.top = None;
+            }
         });
         ui.add_space(6.0);
         if !cfg.classement.participe {
@@ -299,7 +320,7 @@ impl Classement {
             return;
         };
         if top.entries.is_empty() {
-            ui.label(RichText::new("Personne dans le classement cette semaine.").color(theme::MUTED));
+            ui.label(RichText::new("Personne dans le classement sur cette période.").color(theme::MUTED));
         }
         let moi = self.compte.as_ref().map(|c| c.id.clone());
         for (i, e) in top.entries.iter().enumerate() {
