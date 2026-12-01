@@ -1,0 +1,15 @@
+name = "cydera-classement"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Créer la base : `npx wrangler d1 create cydera-classement`, puis coller son id ci-dessous
+# et appliquer le schéma : `npx wrangler d1 execute cydera-classement --remote --file=schema.sql`
+[[d1_databases]]
+binding = "DB"
+database_name = "cydera-classement"
+database_id = "e9630fec-a22a-4bbc-bcd8-db0200dc85d4"
+
+# Mail de vérification (optionnel). Sans clé, le serveur fonctionne en mode « non vérifié ».
+#   npx wrangler secret put BREVO_API_KEY
+# [vars]
+# BREVO_SENDER = "toi@gmail.com"   # expéditeur unique vérifié chez Brevo

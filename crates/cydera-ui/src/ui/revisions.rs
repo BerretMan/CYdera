@@ -72,11 +72,14 @@ pub fn show(ctx: &egui::Context, ch: &mut Chrono, ui_state: &mut RevUi, exams: &
         }
         // Écran étroit : les colonnes s'empilent dans une seule zone défilante.
         if ctx.content_rect().width() < 780.0 {
-            // Chrono en tête : c'est ce qu'on vient chercher sur le téléphone.
+            // Sélecteur de matière toujours visible, hors de la zone défilante.
+            subject_picker(ui, ch, exams);
+            ui.add_space(6.0);
+            // Chrono en tête : c'est ce qu'on vient chercher sur le téléphone. Une seule zone défilante.
             egui::ScrollArea::vertical().id_salt("rev_narrow").auto_shrink([false, false]).show(ui, |ui| {
                 timer_panel(ui, ch, ui_state, exams);
                 ui.add_space(14.0);
-                subject_list(ui, ch, ui_state, exams, 230.0);
+                subject_list(ui, ch, ui_state, exams, f32::INFINITY);
                 ui.add_space(10.0);
                 journal(ui, ch, ui_state);
             });
@@ -101,6 +104,40 @@ pub fn show(ctx: &egui::Context, ch: &mut Chrono, ui_state: &mut RevUi, exams: &
 
 // ---------------------------------------------------------------- liste des matières
 
+/// Bouton de choix de matière (écran étroit) : liste déroulante toujours accessible.
+fn subject_picker(ui: &mut egui::Ui, ch: &mut Chrono, exams: &[ExamRef]) {
+    let mut names: Vec<String> = exams.iter().map(|e| e.subject.clone()).collect();
+    for s in ch.known_subjects() {
+        if !names.contains(&s) {
+            names.push(s);
+        }
+    }
+    let current = ch.subject.clone();
+    let part = ch.part.clone();
+    let mut chosen: Option<String> = None;
+    ui.spacing_mut().interact_size.y = 44.0;
+    egui::ComboBox::from_id_salt("rev_subject_pick")
+        .selected_text(RichText::new(current.as_deref().unwrap_or("Choisir une matière")).font(bold(16.0)))
+        .width(ui.available_width() - 28.0)
+        .height(360.0)
+        .show_ui(ui, |ui| {
+            for n in &names {
+                if ui
+                    .add(
+                        egui::Button::selectable(current.as_deref() == Some(n), RichText::new(n).font(regular(16.0)))
+                            .min_size(vec2(ui.available_width(), 40.0)),
+                    )
+                    .clicked()
+                {
+                    chosen = Some(n.clone());
+                }
+            }
+        });
+    if let Some(n) = chosen {
+        ch.select(&n, &part, false);
+    }
+}
+
 fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[ExamRef], max_h: f32) {
     ui.label(RichText::new("MATIÈRES").font(bold(11.5)).color(theme::DIM));
     ui.add_space(2.0);
@@ -111,7 +148,8 @@ fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exa
     sort_subjects(&mut exams, st, |e| &e.subject, ch);
     let mut action: Option<(String, u8)> = None; // (matière, 0 sélectionner · 1 lancer/arrêter · 2 supprimer)
 
-    egui::ScrollArea::vertical().id_salt("rev_list").auto_shrink([false, false]).max_height(max_h).show(ui, |ui| {
+    let inner = max_h.is_finite();
+    egui::ScrollArea::vertical().id_salt("rev_list").auto_shrink([false, !inner]).max_height(max_h).vscroll(inner).show(ui, |ui| {
         if !exams.is_empty() {
             ui.label(RichText::new("Examens à venir").color(theme::MUTED));
             for e in &exams {
@@ -313,7 +351,8 @@ fn notes(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, subject: &str) {
 fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[ExamRef]) {
     let Some(subject) = ch.subject.clone() else {
         ui.add_space(30.0);
-        let (ou, geste) = if ui.ctx().content_rect().width() < 780.0 { ("ci-dessous", "Touche") } else { ("à gauche", "Clique sur") };
+        let (ou, geste) =
+            if ui.ctx().content_rect().width() < 780.0 { ("avec le bouton ci-dessus", "Touche") } else { ("à gauche", "Clique sur") };
         ui.add(
             egui::Label::new(
                 RichText::new(format!("Choisis une matière {ou}, puis lance le chrono.")).font(regular(16.0)).color(theme::MUTED),

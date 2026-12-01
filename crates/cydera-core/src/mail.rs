@@ -587,6 +587,71 @@ async fn soap(s: &Session, name: &str, req: Value) -> Result<Value, Error> {
     Ok(v.get("Body").cloned().unwrap_or(Value::Null))
 }
 
+/// Identité du titulaire de la boîte, telle que la messagerie la connaît.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Identite {
+    pub email: String,
+    pub prenom: String,
+    pub nom: String,
+}
+
+/// `GetInfoResponse` → identité. `givenName`/`sn` d'abord ; sinon le nom affiché (« Lucas SERRANO » :
+/// les mots tout en majuscules forment le nom, le reste le prénom ; à défaut le dernier mot est le nom).
+fn parse_identite(body: &Value) -> Option<Identite> {
+    let r = body.pointer("/GetInfoResponse")?;
+    let attrs = r.pointer("/attrs/_attrs");
+    let get = |k: &str| attrs.and_then(|a| a.get(k)).and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let email = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+    let (prenom, nom) = match (get("givenName"), get("sn")) {
+        (Some(p), Some(n)) => (p, n),
+        _ => split_nom_complet(&get("displayName").or_else(|| get("cn"))?)?,
+    };
+    Some(Identite { email, prenom, nom })
+}
+
+fn split_nom_complet(full: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = full.split_whitespace().collect();
+    let upper = |w: &&str| w.chars().any(char::is_alphabetic) && w.to_uppercase() == **w;
+    let (nom, prenom): (Vec<&str>, Vec<&str>) = words.iter().partition(|w| upper(w));
+    let (prenom, nom) = if !nom.is_empty() && !prenom.is_empty() {
+        (prenom.join(" "), nom.join(" "))
+    } else if words.len() >= 2 {
+        (words[..words.len() - 1].join(" "), words[words.len() - 1].to_string())
+    } else {
+        return None;
+    };
+    // « SERRANO » → « Serrano », « JEAN-LUC » → « Jean-Luc ».
+    let cap = |s: &str| {
+        s.split(' ')
+            .map(|m| {
+                m.split('-')
+                    .map(|w| {
+                        let mut c = w.chars();
+                        c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("-")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    Some((cap(&prenom), cap(&nom)))
+}
+
+async fn get_info(s: &Session) -> Result<Option<Identite>, Error> {
+    let body = soap(s, "GetInfoRequest", json!({ "_jsns": "urn:zimbraAccount", "sections": "attrs" })).await?;
+    Ok(parse_identite(&body))
+}
+
+/// Nom et prénom complets du titulaire (profil Zimbra), pour les fonctions qui en ont besoin.
+pub async fn identite(host: &str, user: &str, pass: &str) -> Result<Option<Identite>, Error> {
+    let s = session(host, user, pass, false).await?;
+    match get_info(&s).await {
+        Err(Error::Expired) => get_info(&session(host, user, pass, true).await?).await,
+        r => r,
+    }
+}
+
 /// `SearchResponse` → en-têtes, du plus récent au plus ancien.
 fn parse_search(body: &Value, folder: Folder) -> Vec<Header> {
     let Some(ms) = body.pointer("/SearchResponse/m").and_then(Value::as_array) else { return vec![] };
@@ -1089,6 +1154,19 @@ mod tests {
         let f = pick_form(html).unwrap();
         assert_eq!(f.action, "https://sp.partage.renater.fr/Shibboleth.sso/SAML2/POST");
         assert_eq!(f.fields, vec![("RelayState".into(), "ss:mem:12".into()), ("SAMLResponse".into(), "PHNhbWw+".into())]);
+    }
+
+    #[test]
+    fn identite_zimbra() {
+        let v = serde_json::json!({"GetInfoResponse": {"name": "e-lserrano@etu.cyu.fr",
+            "attrs": {"_attrs": {"displayName": "Lucas SERRANO", "givenName": "Lucas", "sn": "Serrano"}}}});
+        let i = parse_identite(&v).unwrap();
+        assert_eq!((i.prenom.as_str(), i.nom.as_str(), i.email.as_str()), ("Lucas", "Serrano", "e-lserrano@etu.cyu.fr"));
+        let v =
+            serde_json::json!({"GetInfoResponse": {"name": "x@etu.cyu.fr", "attrs": {"_attrs": {"displayName": "Jean-Luc DE LA TOUR"}}}});
+        assert_eq!(parse_identite(&v).map(|i| (i.prenom, i.nom)), Some(("Jean-Luc".into(), "De La Tour".into())));
+        assert_eq!(split_nom_complet("Lucas Serrano"), Some(("Lucas".into(), "Serrano".into())));
+        assert_eq!(split_nom_complet("Serrano"), None);
     }
 
     #[test]

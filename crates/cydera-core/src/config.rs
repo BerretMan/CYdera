@@ -22,7 +22,14 @@ pub struct Config {
     pub maj_ignoree: String,
     /// Bureau GNOME : widget du chrono de révisions dans la barre du haut (extension installée par l'appli).
     pub widget_barre: bool,
+    /// Classement : réglages de confidentialité (tout désactivé par défaut).
+    pub classement: crate::leaderboard::Privacy,
+    /// Adresse https du serveur de classement (vide = classement indisponible).
+    pub classement_url: String,
 }
+
+/// Serveur de classement public (Worker Cloudflare, voir `server/`).
+pub const DEFAULT_CLASSEMENT_URL: &str = "https://cydera-classement.cydera-classement.workers.dev";
 
 impl Default for Config {
     fn default() -> Self {
@@ -38,6 +45,8 @@ impl Default for Config {
             maj_auto: true,
             maj_ignoree: String::new(),
             widget_barre: false,
+            classement: Default::default(),
+            classement_url: DEFAULT_CLASSEMENT_URL.into(),
         }
     }
 }
@@ -58,7 +67,13 @@ impl Config {
     }
 
     pub fn load() -> Self {
-        Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let mut c: Self =
+            Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // Une config écrite avant l'arrivée du classement garde un champ vide : on remet le serveur par défaut.
+        if c.classement_url.trim().is_empty() {
+            c.classement_url = DEFAULT_CLASSEMENT_URL.into();
+        }
+        c
     }
 }
 

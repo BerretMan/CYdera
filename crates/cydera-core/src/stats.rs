@@ -90,7 +90,7 @@ fn midnight(d: NaiveDate) -> NaiveDateTime {
 }
 
 /// Coupe une session chronométrée à minuit (la session en cours peut chevaucher deux jours).
-fn split_days(s: &Session) -> Vec<(NaiveDateTime, NaiveDateTime)> {
+pub(crate) fn split_days(s: &Session) -> Vec<(NaiveDateTime, NaiveDateTime)> {
     let mut out = Vec::new();
     let mut a = s.start;
     while a < s.end {

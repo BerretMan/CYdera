@@ -21,6 +21,7 @@ use std::time::Instant;
 mod about;
 mod account;
 mod chrome;
+mod classement_win;
 mod exams;
 mod keys;
 mod mail_win;
@@ -54,6 +55,7 @@ enum Act {
     Mails,
     Rev,
     Stats,
+    Classement,
     About,
     Refresh,
 }
@@ -92,6 +94,8 @@ pub struct App {
     /// Écran « Statistique » (graphiques de révision).
     show_stats: bool,
     stats_ui: StatsUi,
+    /// Classement hebdomadaire des élèves (serveur central, opt-in).
+    classement: classement_win::Classement,
     show_about: bool,
     show_resto: bool,
     resto_tab: usize,
@@ -149,6 +153,7 @@ struct LoginForm {
 
 impl App {
     pub fn new(rt: tokio::runtime::Handle, ctx: egui::Context) -> Self {
+        let rt_cl = rt.clone();
         let (tx, rx) = mpsc::channel();
         let (resto_tx, resto_rx) = mpsc::channel();
         let (live_tx, live_rx) = mpsc::channel();
@@ -188,6 +193,7 @@ impl App {
             show_rev: false,
             show_stats: false,
             stats_ui: StatsUi::default(),
+            classement: classement_win::Classement::new(rt_cl),
             show_about: false,
             show_resto: false,
             resto_tab: 0,
@@ -266,6 +272,7 @@ impl App {
         self.maj.poll();
         self.widgets();
         self.mail.poll(ctx);
+        self.classement.poll(ctx, &mut self.cfg, &self.chrono);
         while let Ok((i, r)) = self.resto_rx.try_recv() {
             self.resto_pending = self.resto_pending.saturating_sub(1);
             self.resto_data[i] = Some(r);
@@ -637,6 +644,7 @@ impl eframe::App for App {
             stats_ui::show(&ctx, &self.chrono, &self.store, &mut self.stats_ui, &mut open);
             self.show_stats = open;
         }
+        self.classement.window(&ctx, &mut self.cfg, &self.chrono);
         self.resto_window(&ctx);
         self.about_window(&ctx);
         if let Some(a) = ui::update::page(&ctx, &mut self.maj) {

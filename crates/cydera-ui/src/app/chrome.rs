@@ -64,6 +64,7 @@ impl App {
                     Act::Mails => "M",
                     Act::Rev => "C",
                     Act::Stats => "G",
+                    Act::Classement => "L",
                     Act::Refresh => "R",
                     Act::Grades => "N",
                     Act::About | Act::Devices => "",
@@ -120,6 +121,13 @@ impl App {
                 let c = btn(ui, "Stats".to_string(), theme::TEXT, self.show_stats, "Statistique de révision (G)", true);
                 if c {
                     self.show_stats = !self.show_stats;
+                }
+                c
+            }
+            Act::Classement => {
+                let c = btn(ui, "Classement".to_string(), theme::TEXT, self.classement.show, "Classement des révisions (L)", true);
+                if c {
+                    self.classement.toggle();
                 }
                 c
             }
@@ -244,7 +252,18 @@ impl App {
         let label = if unread > 0 { format!("Menu ({unread})") } else { "Menu".to_string() };
         ui.menu_button(label, |ui| {
             ui.set_min_width(240.0);
-            for a in [Act::Resto, Act::Exams, Act::Grades, Act::Mails, Act::Rev, Act::Stats, Act::Devices, Act::About, Act::Refresh] {
+            for a in [
+                Act::Resto,
+                Act::Exams,
+                Act::Grades,
+                Act::Mails,
+                Act::Rev,
+                Act::Stats,
+                Act::Classement,
+                Act::Devices,
+                Act::About,
+                Act::Refresh,
+            ] {
                 self.action(ui, ctx, a, true);
             }
         });
@@ -257,9 +276,18 @@ impl App {
                 ui.horizontal(|ui| {
                     self.title_block(ui, 28.0);
                     ui.with_layout(rtl, |ui| {
-                        for a in
-                            [Act::Refresh, Act::About, Act::Devices, Act::Stats, Act::Rev, Act::Mails, Act::Resto, Act::Grades, Act::Exams]
-                        {
+                        for a in [
+                            Act::Refresh,
+                            Act::About,
+                            Act::Devices,
+                            Act::Classement,
+                            Act::Stats,
+                            Act::Rev,
+                            Act::Mails,
+                            Act::Resto,
+                            Act::Grades,
+                            Act::Exams,
+                        ] {
                             self.action(ui, ctx, a, false);
                             ui.add_space(8.0);
                         }
@@ -425,6 +453,8 @@ impl App {
             Some("mail")
         } else if self.show_resto {
             Some("resto")
+        } else if self.classement.show {
+            Some("classement")
         } else if self.show_stats {
             Some("stats")
         } else if self.show_rev {
@@ -453,6 +483,11 @@ impl App {
             }
             Some("mail") => self.mail.show = false,
             Some("resto") => self.show_resto = false,
+            Some("classement") => {
+                if !self.classement.back() {
+                    self.classement.show = false;
+                }
+            }
             Some("stats") => self.show_stats = false,
             Some("revisions") => self.show_rev = false,
             Some("exams") => self.show_exams = false,
@@ -475,6 +510,7 @@ impl App {
         self.show_devices = false;
         self.show_grades = false;
         self.show_stats = false;
+        self.classement.show = false;
         self.maj.show = false;
         self.detail = None;
         ctx.request_repaint(); // l'en-tête a déjà été dessiné avec l'ancien état
@@ -540,6 +576,9 @@ impl App {
             if ui::mobile::sheet_row(ui, "Statistique", &stats_detail, theme::MUTED, true) {
                 pick = Some(6);
             }
+            if ui::mobile::sheet_row(ui, "Classement", "Révisions entre élèves", theme::MUTED, true) {
+                pick = Some(7);
+            }
             if ui::mobile::sheet_row(ui, "Appareils", &dev_detail, theme::MUTED, true) {
                 pick = Some(2);
             }
@@ -562,6 +601,7 @@ impl App {
                 3 => self.maybe_sync(ctx, true),
                 5 => self.toggle_resto(ctx),
                 6 => self.show_stats = true,
+                7 => self.classement.show = true,
                 _ => self.show_about = true,
             }
         }
