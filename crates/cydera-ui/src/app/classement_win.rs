@@ -274,8 +274,9 @@ impl Classement {
         ui.add(
             egui::Label::new(
                 RichText::new(
-                    "Compare ton temps de révision avec les autres élèves. Rien n'est partagé avant que tu l'actives dans les réglages : \
-                     tu choisis ensuite ce qui est visible (total, matières, horaires, série) et tu peux tout supprimer à tout moment. \
+                    "Compare ton temps de révision avec les autres élèves. L'inscription est automatique avec ta messagerie ; si elle échoue, \
+                     saisis ton adresse. Seul ton total de la semaine est visible par défaut : tu choisis le reste (matières, horaires, série) dans les réglages \
+                     et tu peux tout supprimer à tout moment. \
                      Ton nom et prénom viennent de ta messagerie CYU ; le serveur n'en garde qu'une empreinte.",
                 )
                 .color(theme::MUTED),

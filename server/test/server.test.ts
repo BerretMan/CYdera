@@ -52,6 +52,9 @@ test("utilitaires", () => {
   assert.equal(nameFromEmail("dupont@etu.cyu.fr"), null);
   assert.deepEqual(namesFrom("e-lserrano@etu.cyu.fr", { prenom: "Lucas", nom: "Serrano" }), ["Lucas", "Serrano"]);
   assert.equal(namesFrom("e-lserrano@etu.cyu.fr", {}), null);
+  assert.equal(namesFrom("e-lserrano@etu.cyu.fr", { prenom: "Paul", nom: "Martin" }), null); // usurpation refusée
+  assert.deepEqual(namesFrom("jean-luc.dupont@etu.cyu.fr", { prenom: "Jean-Luc", nom: "Dupont" }), ["Jean-Luc", "Dupont"]);
+  assert.deepEqual(namesFrom("e-jmartin2@etu.cyu.fr", { prenom: "Jean-Luc", nom: "Martin" }), ["Jean-Luc", "Martin"]);
   assert.equal(namesFrom("e-lserrano@etu.cyu.fr", { prenom: "<b>", nom: "x" }), null);
   assert.equal(weekStart("2026-11-15"), "2026-11-09");
   assert.equal(weekStart("2026-11-09"), "2026-11-09");

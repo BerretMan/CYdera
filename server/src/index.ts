@@ -54,10 +54,23 @@ export function cleanName(v: unknown): string | null {
   return s.length >= 1 && s.length <= 40 && /^[\p{L}][\p{L} '’-]*$/u.test(s) ? s : null;
 }
 
-/** Noms donnés par le client s'ils sont valides tous les deux, sinon ceux de l'adresse (prenom.nom@…). */
+const flat = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Le nom annoncé doit se retrouver dans l'adresse (prenom.nom@… ou e-initialenom@…) : on ne peut pas se faire passer pour un autre. */
+export function nameMatchesEmail(email: string, p: string, n: string): boolean {
+  const local = email.split("@")[0].toLowerCase();
+  const fromDots = nameFromEmail(email);
+  if (fromDots && flat(fromDots[0]) === flat(p) && flat(fromDots[1]) === flat(n)) return true;
+  const rest = local.replace(/^e-/, "");
+  const want = flat(p).charAt(0) + flat(n);
+  return want.length > 1 && flat(rest).startsWith(want) && /^\d*$/.test(flat(rest).slice(want.length));
+}
+
+/** Noms donnés par le client (lus dans sa messagerie) s'ils sont valides et cohérents avec l'adresse, sinon ceux de l'adresse (prenom.nom@…). */
 export function namesFrom(email: string, b: { prenom?: unknown; nom?: unknown }): [string, string] | null {
   const p = cleanName(b.prenom), n = cleanName(b.nom);
-  return p && n ? [p, n] : nameFromEmail(email);
+  if (p && n && nameMatchesEmail(email, p, n)) return [p, n];
+  return nameFromEmail(email);
 }
 
 /** Lundi (YYYY-MM-DD) de la semaine de `d`. */
@@ -139,11 +152,18 @@ export async function handle(req: Request, env: Env): Promise<Response> {
         catch (e) { return err(409, (e as Error).message); }
       }
       const eh = await sha256(email);
-      const prev = await env.DB.prepare("SELECT sent_at FROM codes WHERE email_hash = ?").bind(eh).first<{ sent_at: number }>();
+      const prev = await env.DB.prepare("SELECT sent_at, expires_at, tries FROM codes WHERE email_hash = ?").bind(eh).first<{ sent_at: number; expires_at: number; tries: number }>();
       if (prev && now - prev.sent_at < 60_000) return err(429, "attends une minute avant de redemander un code");
+      // Trop d'essais ratés : pas de nouveau code avant l'expiration de l'ancien (sinon le compteur serait remis à zéro).
+      if (prev && prev.tries >= 5 && prev.expires_at > now) return err(429, "trop d'essais : réessaie dans quelques minutes");
+      // Plafond global d'envois (anti-spam de boîtes mail tierces).
+      await env.DB.prepare("DELETE FROM codes WHERE expires_at < ?").bind(now - 3_600_000).run();
+      const hourly = await env.DB.prepare("SELECT COUNT(*) AS n FROM codes WHERE sent_at > ?").bind(now - 3_600_000).first<{ n: number }>();
+      if ((hourly?.n ?? 0) >= 300) return err(429, "trop de demandes, réessaie plus tard");
+      const keepTries = prev && prev.expires_at > now ? prev.tries : 0;
       const code = String(new Uint32Array(crypto.getRandomValues(new Uint32Array(1)))[0] % 1_000_000).padStart(6, "0");
-      await env.DB.prepare("INSERT OR REPLACE INTO codes (email_hash, code_hash, expires_at, tries, sent_at) VALUES (?,?,?,0,?)")
-        .bind(eh, await sha256(eh + code), now + 15 * 60_000, now).run();
+      await env.DB.prepare("INSERT OR REPLACE INTO codes (email_hash, code_hash, expires_at, tries, sent_at) VALUES (?,?,?,?,?)")
+        .bind(eh, await sha256(eh + code), now + 15 * 60_000, keepTries, now).run();
       await sendMail(env, email, code);
       return json({ verification: true });
     }
@@ -151,6 +171,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (path === "/auth/verify" && req.method === "POST") {
       const b = (await req.json()) as { email?: string; code?: string; prenom?: string; nom?: string };
       const email = String(b.email ?? "").trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) return err(400, "adresse CYU invalide");
       const names = namesFrom(email, b);
       if (!names) return err(400, "nom et prénom introuvables");
       const eh = await sha256(email);
@@ -209,7 +230,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       };
       // Retrait : tout est effacé, le compte reste (jeton conservé).
       const on = !!b.participe;
-      const display = String(b.display ?? "").trim().slice(0, 40) || `${a.prenom} ${a.nom.charAt(0)}.`;
+      const display = String(b.display ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 40) || `${a.prenom} ${a.nom.charAt(0)}.`;
       const f = (v: unknown) => (on && v ? 1 : 0);
       const lo = addDays(weekStart(new Date(now).toISOString().slice(0, 10)), -7 * (WEEKS - 1));
       const hi = addDays(new Date(now).toISOString().slice(0, 10), 1);
@@ -223,7 +244,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
         for (const d of (b.payload?.days ?? []).slice(0, WEEKS * 7)) {
           if (!isDay(d.day) || d.day < lo || d.day > hi) continue;
           const secs = Math.max(0, Math.min(MAX_DAY, Math.trunc(Number(d.secs) || 0)));
-          const subj = b.subjects && d.subjects ? Object.fromEntries(Object.entries(d.subjects).slice(0, 40).map(([k, v]) => [k.slice(0, 60), Math.max(0, Math.trunc(Number(v) || 0))])) : null;
+          const subj = b.subjects && d.subjects && typeof d.subjects === "object" && !Array.isArray(d.subjects) ? Object.fromEntries(Object.entries(d.subjects).slice(0, 40).map(([k, v]) => [k.slice(0, 60), Math.max(0, Math.trunc(Number(v) || 0))])) : null;
           const hrs = b.hours && Array.isArray(d.hours) && d.hours.length === 24 ? d.hours.map((v) => Math.max(0, Math.min(3600, Math.trunc(Number(v) || 0)))) : null;
           st.push(env.DB.prepare("INSERT OR REPLACE INTO days (account_id, day, secs, subjects, hours) VALUES (?,?,?,?,?)")
             .bind(a.id, d.day, b.total ? secs : 0, subj && JSON.stringify(subj), hrs && JSON.stringify(hrs)));
@@ -235,7 +256,9 @@ export async function handle(req: Request, env: Env): Promise<Response> {
 
     return err(404, "introuvable");
   } catch (e) {
-    return err(400, (e as Error).message || "requête invalide");
+    // Le détail d'une erreur interne (SQL, JSON…) ne sort pas du serveur.
+    const msg = (e as Error).message ?? "";
+    return err(400, /^(adresse|envoi)/.test(msg) ? msg : "requête invalide");
   }
 }
 
