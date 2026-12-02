@@ -63,21 +63,30 @@ impl App {
             .enumerate()
             {
                 let tex = self.credit_tex(ctx, idx);
-                let resp = theme::card_tint(ui, if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE }, Margin::symmetric(14, 12), |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Image::new(&tex)
-                                .fit_to_exact_size(egui::vec2(56.0, 56.0))
-                                .corner_radius(egui::CornerRadius::same(if idx == 0 { 28 } else { 14 })),
-                        );
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(nom).font(bold(16.0)).color(if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE }));
-                            ui.label(RichText::new(role).color(theme::MUTED));
-                            ui.hyperlink_to(lien, url);
+                let resp = theme::card_tint(
+                    ui,
+                    if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE },
+                    Margin::symmetric(14, 12),
+                    |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Image::new(&tex)
+                                    .fit_to_exact_size(egui::vec2(56.0, 56.0))
+                                    .corner_radius(egui::CornerRadius::same(if idx == 0 { 28 } else { 14 })),
+                            );
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(nom).font(bold(16.0)).color(if idx == 0 {
+                                    theme::VELVET_BLUE
+                                } else {
+                                    theme::VELVET_ORANGE
+                                }));
+                                ui.label(RichText::new(role).color(theme::MUTED));
+                                ui.hyperlink_to(lien, url);
+                            });
                         });
-                    });
-                });
+                    },
+                );
                 // toute la carte est cliquable
                 let click = ui.interact(resp.response.rect, ui.id().with(("credit", idx)), egui::Sense::click());
                 if click.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

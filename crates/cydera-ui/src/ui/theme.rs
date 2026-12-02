@@ -331,7 +331,12 @@ pub fn segments(ui: &mut egui::Ui, sel: &mut usize, labels: &[&str], tint: Color
         let t = ui.ctx().animate_bool_with_time(resp.id, on, 0.12);
         if on {
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(7), tint.gamma_multiply(0.25 + 0.0 * t));
-            ui.painter().rect_stroke(r.shrink(2.0), CornerRadius::same(7), Stroke::new(1.0, tint.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(7),
+                Stroke::new(1.0, tint.gamma_multiply(0.7)),
+                egui::StrokeKind::Inside,
+            );
         } else if resp.hovered() {
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(7), tint.gamma_multiply(0.10));
         }

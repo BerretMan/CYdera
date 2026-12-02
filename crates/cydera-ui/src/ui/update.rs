@@ -223,7 +223,9 @@ pub fn barre_ubuntu(ui: &mut egui::Ui, actif: &mut bool, etat: Option<crate::bar
             ui,
             actif,
             "Widget du chrono de révisions dans la barre du haut",
-            Some("Affiche le temps de la matière en cours : un clic ouvre la liste des matières pour changer de matière, lancer ou mettre en pause le chrono."),
+            Some(
+                "Affiche le temps de la matière en cours : un clic ouvre la liste des matières pour changer de matière, lancer ou mettre en pause le chrono.",
+            ),
             theme::VELVET_ORANGE,
         );
         if *actif {

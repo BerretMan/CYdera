@@ -417,7 +417,13 @@ impl Classement {
         theme::section(ui, "PARTICIPATION", theme::VELVET_PINK);
         theme::reglage(ui, &mut p.participe, "Participer au classement", None, theme::VELVET_PINK);
         ui.add_enabled_ui(p.participe, |ui| {
-            theme::reglage(ui, &mut p.profil_public, "Profil public (sinon tu n'apparais pas et ton profil est fermé)", None, theme::VELVET_PINK);
+            theme::reglage(
+                ui,
+                &mut p.profil_public,
+                "Profil public (sinon tu n'apparais pas et ton profil est fermé)",
+                None,
+                theme::VELVET_PINK,
+            );
             ui.add_space(8.0);
             theme::section(ui, "NOM AFFICHÉ", theme::VELVET_PINK);
             let mut i = match p.nom {
