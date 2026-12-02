@@ -1,7 +1,7 @@
 //! Vue jour mobile « agenda » : sélecteur de jours en pastilles, puis la frise horaire `timeline`
 //! (8 h 00 → 18 h 30 à échelle fixe), partagée avec la vue jour du bureau.
 
-use super::card::{course_card, lunch_pill};
+use super::card::{course_card, lunch_pill, resto_pill};
 use super::motion;
 use super::theme::{self, bold, mono, mono_bold, regular};
 use super::{Action, date_longue, jour_court};
@@ -77,6 +77,24 @@ fn span(g: &[&Cours]) -> (NaiveDateTime, NaiveDateTime) {
 
 pub fn is_lunch(end: NaiveDateTime, start: NaiveDateTime) -> bool {
     (start - end).num_minutes() >= 30 && end.hour() < 14 && start.hour() >= 12
+}
+
+/// Créneau où poser le bouton resto U quand il n'y a pas de vraie pause entre deux cours :
+/// le plus grand trou libre (≥ 20 min) entre 12 h et 14 h (`true`), sinon 13 h pile (`false`, bouton posé à côté des cours).
+pub fn lunch_spot(day: &[&Cours], d: NaiveDate) -> (NaiveDateTime, NaiveDateTime, bool) {
+    let at = |h| d.and_hms_opt(h, 0, 0).unwrap();
+    let (w0, w1) = (at(12), at(14));
+    let mut busy: Vec<(NaiveDateTime, NaiveDateTime)> =
+        day.iter().filter(|c| c.end > w0 && c.start < w1).map(|c| (c.start.max(w0), c.end.min(w1))).collect();
+    busy.sort();
+    let (mut best, mut cur) = ((w0, w0), w0);
+    for (s, e) in busy.into_iter().chain(std::iter::once((w1, w1))) {
+        if s > cur && (s - cur) > (best.1 - best.0) {
+            best = (cur, s);
+        }
+        cur = cur.max(e);
+    }
+    if (best.1 - best.0).num_minutes() >= 20 { (best.0, best.1, true) } else { (at(13), at(13), false) }
 }
 
 pub fn show(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDateTime) -> Option<Action> {
@@ -165,6 +183,7 @@ pub fn timeline(
     p.line_segment([pos2(left + RAIL_X, top), pos2(left + RAIL_X, top + DAY_HOURS * hour_px)], Stroke::new(2.0, theme::LINE));
 
     // pauses entre groupes de cours
+    let mut pilled = false;
     let groups = clusters(day);
     for w in groups.windows(2) {
         let (pe, ns) = (span(&w[0]).1, span(&w[1]).0);
@@ -176,6 +195,7 @@ pub fn timeline(
             if lunch_pill(ui, r, gap, ui.id().with(("resto_pill", pe))) {
                 action = Some(Action::Restos);
             }
+            pilled = true;
         } else if gap >= 15 && yb - ya >= 18.0 {
             p.text(
                 pos2(left + CARDS_X + 4.0, (ya + yb) / 2.0),
@@ -197,6 +217,21 @@ pub fn timeline(
         let id = ui.id().with(("agenda", c.start, lane, &c.matiere));
         if course_card(ui, r, c, now, id).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             action = Some(Action::Detail(c.clone()));
+        }
+    }
+
+    // Pas de vraie pause : bouton resto U quand même, à l'heure du repas (trou libre, sinon à côté des cours)
+    if !pilled {
+        let (gs, ge, free) = lunch_spot(day, selected);
+        let (ya, yb) = (y_of(gs), y_of(ge));
+        let r = if free {
+            let bh = (yb - ya - 8.0).clamp(22.0, 44.0);
+            Rect::from_center_size(pos2((left + CARDS_X + right) / 2.0, (ya + yb) / 2.0), vec2(right - left - CARDS_X, bh))
+        } else {
+            Rect::from_center_size(pos2(right - 76.0, ya), vec2(144.0, 28.0))
+        };
+        if resto_pill(ui, r, ui.id().with(("resto_fallback", selected))) {
+            action = Some(Action::Restos);
         }
     }
 

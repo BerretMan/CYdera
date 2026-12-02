@@ -4,6 +4,7 @@ pub mod day;
 pub mod devices;
 pub mod gesture;
 pub mod grades;
+pub mod icons;
 pub mod mobile;
 pub mod motion;
 pub mod page;

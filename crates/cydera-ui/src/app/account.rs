@@ -16,6 +16,7 @@ impl App {
         if crate::config::save_password(&c.password).is_ok() {
             self.password = load_password();
             self.mail.set_account(&self.cfg.mail_host, &self.cfg.mail_user, load_mail_password());
+            self.moodle.set_account(&self.cfg.mail_user, load_mail_password());
             self.error = None;
             self.last_attempt = None;
         }
@@ -182,6 +183,7 @@ impl App {
                     self.cfg.save();
                     self.password = load_password();
                     self.mail.set_account(&self.cfg.mail_host, &self.cfg.mail_user, load_mail_password());
+                    self.moodle.set_account(&self.cfg.mail_user, load_mail_password());
                     f.pwd.clear();
                     f.error = None;
                     self.error = None;

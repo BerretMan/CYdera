@@ -206,6 +206,142 @@ pub fn card<R>(ui: &mut egui::Ui, margin: Margin, add: impl FnOnce(&mut egui::Ui
     card_ex(ui, CARD, Stroke::new(1.0, LINE), RADIUS, margin, add)
 }
 
+/// Titre de section coloré (pastille + libellé en capitales), comme les étiquettes des mails.
+pub fn section(ui: &mut egui::Ui, text: &str, color: Color32) {
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(4.0, 15.0), egui::Sense::hover());
+        ui.painter().rect_filled(r, 1.0, color);
+        ui.label(egui::RichText::new(text).font(bold(12.5)).color(color));
+    });
+    ui.add_space(4.0);
+}
+
+/// Carte teintée : bordure et liseré gauche de la couleur de la section.
+pub fn card_tint<R>(ui: &mut egui::Ui, color: Color32, margin: Margin, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
+    let fill = CARD.lerp_to_gamma(color, 0.06);
+    let r = card_ex(ui, fill, Stroke::new(1.0, color.gamma_multiply(0.35)), RADIUS, margin, add);
+    let b = r.response.rect;
+    ui.painter().rect_filled(Rect::from_min_max(b.left_top(), egui::pos2(b.left() + 3.0, b.bottom())), 1.0, color);
+    r
+}
+
+/// Rôle d'un bouton (HIG « Buttons › Role ») : principal = couleur pleine, normal = teinté, destructif = rouge.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Primary,
+    Normal,
+    Destructive,
+}
+
+/// Bouton arrondi avec états survol / appui / focus clavier, teinté de la couleur de la section.
+pub fn bouton(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, grand: bool) -> bool {
+    bouton_ex(ui, texte, role, tint, grand, true)
+}
+
+pub fn bouton_ex(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, grand: bool, actif: bool) -> bool {
+    let c = if role == Role::Destructive { NOW } else { tint };
+    let (fg, fond, trait_) = match role {
+        Role::Primary => (CARBON, c, Color32::TRANSPARENT),
+        _ => (if role == Role::Destructive { c } else { TEXT }, c.gamma_multiply(0.14), c.gamma_multiply(0.45)),
+    };
+    let font = bold(13.5);
+    let g = ui.painter().layout_no_wrap(texte.to_owned(), font, fg);
+    let h = if grand { 44.0 } else { 32.0 };
+    let size = vec2(g.size().x + 32.0, h);
+    let (rect, resp) = ui.allocate_exact_size(size, if actif { egui::Sense::click() } else { egui::Sense::hover() });
+    if ui.is_rect_visible(rect) {
+        let (hover, press) = (resp.hovered() && actif, resp.is_pointer_button_down_on() && actif);
+        let t = ui.ctx().animate_bool_with_time(resp.id, hover, 0.12);
+        let mut fond = if role == Role::Primary { fond.lerp_to_gamma(Color32::WHITE, 0.14 * t) } else { fond.lerp_to_gamma(c, 0.14 * t) };
+        if press {
+            fond = if role == Role::Primary { c.gamma_multiply(0.75) } else { c.gamma_multiply(0.30) };
+        }
+        let mut fg = fg;
+        if !actif {
+            fond = fond.gamma_multiply(0.5);
+            fg = fg.gamma_multiply(0.45);
+        }
+        let r = CornerRadius::same(9);
+        ui.painter().rect_filled(rect, r, fond);
+        if trait_ != Color32::TRANSPARENT {
+            ui.painter().rect_stroke(rect, r, Stroke::new(1.0, trait_), egui::StrokeKind::Inside);
+        }
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect.expand(2.0), CornerRadius::same(11), Stroke::new(2.0, ACCENT), egui::StrokeKind::Outside);
+        }
+        ui.painter().galley(rect.center() - g.size() / 2.0, g, fg);
+    }
+    let resp = if actif { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+    resp.clicked()
+}
+
+/// Interrupteur oui/non (comme dans « Barre Ubuntu »).
+pub fn interrupteur(ui: &mut egui::Ui, on: &mut bool, tint: Color32) -> egui::Response {
+    let taille = vec2(38.0, 20.0);
+    let (rect, mut resp) = ui.allocate_exact_size(taille, egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let fond = MUTED.gamma_multiply(0.4).lerp_to_gamma(tint, t);
+    let r = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, r, fond);
+    let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+    ui.painter().circle_filled(pos2(x, rect.center().y), r - 2.5, Color32::WHITE);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect.expand(2.0), r + 2.0, Stroke::new(2.0, ACCENT), egui::StrokeKind::Outside);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Ligne de réglage : interrupteur à gauche, titre (+ détail) cliquable à droite.
+pub fn reglage(ui: &mut egui::Ui, on: &mut bool, titre: &str, detail: Option<&str>, tint: Color32) -> bool {
+    let mut changed = false;
+    ui.horizontal_top(|ui| {
+        changed |= interrupteur(ui, on, tint).changed();
+        ui.vertical(|ui| {
+            let r = ui.add(egui::Label::new(egui::RichText::new(titre).font(bold(13.0))).wrap().sense(egui::Sense::click()));
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                *on = !*on;
+                changed = true;
+            }
+            if let Some(d) = detail {
+                ui.add(egui::Label::new(egui::RichText::new(d).font(regular(12.0)).color(MUTED)).wrap());
+            }
+        });
+    });
+    ui.add_space(4.0);
+    changed
+}
+
+/// Contrôle segmenté (HIG « Segmented controls ») : choix exclusif entre quelques options.
+pub fn segments(ui: &mut egui::Ui, sel: &mut usize, labels: &[&str], tint: Color32) {
+    let h = 30.0;
+    let w = ui.available_width().min(380.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(9), tint.gamma_multiply(0.10));
+    let n = labels.len().max(1) as f32;
+    let sw = rect.width() / n;
+    for (i, l) in labels.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(rect.left() + sw * i as f32, rect.top()), vec2(sw, h));
+        let resp = ui.interact(r, ui.id().with(("seg", i, *l)), egui::Sense::click());
+        let on = *sel == i;
+        let t = ui.ctx().animate_bool_with_time(resp.id, on, 0.12);
+        if on {
+            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(7), tint.gamma_multiply(0.25 + 0.0 * t));
+            ui.painter().rect_stroke(r.shrink(2.0), CornerRadius::same(7), Stroke::new(1.0, tint.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(7), tint.gamma_multiply(0.10));
+        }
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, bold(12.5), if on { TEXT } else { MUTED });
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *sel = i;
+        }
+    }
+}
+
 /// Hachures diagonales à 45° (limitées à `rect`).
 pub fn hatch(painter: &Painter, rect: Rect, spacing: f32, stroke: Stroke) {
     let clip = painter.with_clip_rect(rect);

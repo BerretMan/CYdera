@@ -25,6 +25,11 @@ mod classement_win;
 mod exams;
 mod keys;
 mod mail_win;
+mod moodle_win;
+#[cfg(not(target_os = "android"))]
+mod pdf_text;
+#[cfg(not(target_os = "android"))]
+mod pdf_win;
 mod resto_win;
 
 /// Points de rupture : mobile < 768 px, moyen < 1280 px, large au-delà.
@@ -50,7 +55,6 @@ fn breakpoint(ctx: &egui::Context) -> Bp {
 enum Act {
     Devices,
     Grades,
-    Resto,
     Exams,
     Mails,
     Rev,
@@ -113,6 +117,7 @@ pub struct App {
     live_rx: Receiver<(usize, Result<Live, String>)>,
     credit_tex: [Option<egui::TextureHandle>; 2],
     mail: mail_win::Mail,
+    moodle: moodle_win::Moodle,
     login: LoginForm,
     p2p: P2p,
     show_devices: bool,
@@ -172,6 +177,7 @@ impl App {
         // Sans identifiant, le mot de passe seul ne sert à rien : on repasse par l'écran de connexion.
         let password = if cfg.username.trim().is_empty() { None } else { load_password() };
         let mail = mail_win::Mail::new(rt.clone(), &cfg.mail_host, &cfg.mail_user, load_mail_password());
+        let moodle = moodle_win::Moodle::new(rt.clone(), &cfg.mail_user, load_mail_password());
         Self {
             rt,
             cfg,
@@ -210,6 +216,7 @@ impl App {
             live_rx,
             credit_tex: [None, None],
             mail,
+            moodle,
             login: LoginForm::default(),
             p2p,
             show_devices: false,
@@ -272,6 +279,7 @@ impl App {
         self.maj.poll();
         self.widgets();
         self.mail.poll(ctx);
+        self.moodle.poll(ctx);
         self.classement.poll(ctx, &mut self.cfg, &self.chrono);
         while let Ok((i, r)) = self.resto_rx.try_recv() {
             self.resto_pending = self.resto_pending.saturating_sub(1);
@@ -645,6 +653,9 @@ impl eframe::App for App {
             self.show_stats = open;
         }
         self.classement.window(&ctx, &mut self.cfg, &self.chrono);
+        if std::mem::take(&mut self.classement.ouvrir_reglages) {
+            self.show_about = true;
+        }
         self.resto_window(&ctx);
         self.about_window(&ctx);
         if let Some(a) = ui::update::page(&ctx, &mut self.maj) {
@@ -656,6 +667,7 @@ impl eframe::App for App {
             self.show_grades = open;
         }
         self.mail.window(&ctx);
+        self.moodle.window(&ctx);
         self.detail_window(&ctx);
         self.login_window(&ctx);
         self.devices_window(&ctx);

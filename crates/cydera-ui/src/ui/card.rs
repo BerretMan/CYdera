@@ -358,6 +358,27 @@ pub fn lunch_pill(ui: &mut egui::Ui, r: Rect, gap_min: i64, id: egui::Id) -> boo
     resp.on_hover_text(format!("Menus et horaires des restos U · pause de {dur}")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// Bouton resto U sans notion de pause (jour sans trou de midi) : même style que la capsule déjeuner.
+pub fn resto_pill(ui: &mut egui::Ui, r: Rect, id: egui::Id) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Menu du resto U"));
+    let (hv, pr) = motion::press(ui.ctx(), id, resp.hovered(), resp.is_pointer_button_down_on());
+    let p = ui.painter().with_clip_rect(r.expand(1.0));
+    let rad = CornerRadius::same((r.height() / 2.0).min(18.0) as u8);
+    let fill = motion::lerp_color(motion::lerp_color(theme::ACCENT.gamma_multiply(0.10), theme::CARD_HOVER, hv), theme::PRESS, pr);
+    p.rect_filled(r, rad, fill);
+    p.rect_stroke(r, rad, Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
+    let label = if r.width() >= 110.0 {
+        "MENU RESTO U →"
+    } else if r.width() >= 70.0 {
+        "RESTO U →"
+    } else {
+        "RESTO"
+    };
+    p.text(r.center(), Align2::CENTER_CENTER, label, mono_bold(10.5), theme::ACCENT);
+    resp.on_hover_text("Menus et horaires des restos U").on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// Pastille arrondie (« TD », « CM 4 »…) teintée de `color`, comme sur les cartes.
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let g = ui.painter().layout_no_wrap(text.to_uppercase(), mono_bold(10.5), theme::TEXT);

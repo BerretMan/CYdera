@@ -1,5 +1,5 @@
 //! Vues des mises à jour : bandeau « nouvelle version », page « Mise à jour » et encart de
-//! l'écran « À propos ». L'état et les actions sont dans `crate::update`.
+//! l'écran « Paramètres ». L'état et les actions sont dans `crate::update`.
 use crate::ui::page;
 use crate::ui::theme::{self, bold, regular};
 use crate::update::{Install, Maj};
@@ -20,13 +20,7 @@ pub enum Action {
 }
 
 fn bouton(ui: &mut egui::Ui, texte: &str, principal: bool, grand: bool) -> bool {
-    let h = if grand { 44.0 } else { 30.0 };
-    let txt = RichText::new(texte).font(bold(13.5)).color(if principal { theme::CARBON } else { theme::TEXT });
-    let mut b = egui::Button::new(txt).min_size(egui::vec2(0.0, h));
-    if principal {
-        b = b.fill(theme::ACCENT);
-    }
-    ui.add(b).clicked()
+    theme::bouton(ui, texte, if principal { theme::Role::Primary } else { theme::Role::Normal }, theme::VELVET_GREEN, grand)
 }
 
 fn taille(o: u64) -> String {
@@ -175,12 +169,12 @@ pub fn page(ctx: &egui::Context, maj: &mut Maj) -> Option<Action> {
     action
 }
 
-/// Encart « Mises à jour » de l'écran « À propos ».
+/// Encart « Mises à jour » de l'écran « Paramètres ».
 pub fn apropos(ui: &mut egui::Ui, maj: &Maj, auto: &mut bool) -> Option<Action> {
     let grand = page::is_page(ui.ctx());
     let mut action = None;
-    ui.label(RichText::new("MISES À JOUR").font(bold(11.5)).color(theme::DIM));
-    theme::card(ui, Margin::symmetric(14, 12), |ui| {
+    theme::section(ui, "MISES À JOUR", theme::VELVET_GREEN);
+    theme::card_tint(ui, theme::VELVET_GREEN, Margin::symmetric(14, 12), |ui| {
         ui.set_width(ui.available_width());
         if maj.verif_en_cours {
             ui.horizontal(|ui| {
@@ -212,27 +206,25 @@ pub fn apropos(ui: &mut egui::Ui, maj: &Maj, auto: &mut bool) -> Option<Action> 
                 action = Some(Action::Verifier);
             }
         });
-        ui.checkbox(auto, "Vérifier automatiquement les mises à jour");
+        ui.add_space(8.0);
+        theme::reglage(ui, auto, "Vérifier automatiquement les mises à jour", None, theme::VELVET_GREEN);
     });
     action
 }
 
-/// Encart « Barre Ubuntu » de l'écran « À propos » : widget du chrono dans la barre du haut.
+/// Encart « Barre Ubuntu » de l'écran « Paramètres » : widget du chrono dans la barre du haut.
 #[cfg(target_os = "linux")]
 pub fn barre_ubuntu(ui: &mut egui::Ui, actif: &mut bool, etat: Option<crate::barre::Etat>) {
     use crate::barre::Etat;
-    ui.label(RichText::new("BARRE UBUNTU").font(bold(11.5)).color(theme::DIM));
-    theme::card(ui, Margin::symmetric(14, 12), |ui| {
+    theme::section(ui, "BARRE UBUNTU", theme::VELVET_ORANGE);
+    theme::card_tint(ui, theme::VELVET_ORANGE, Margin::symmetric(14, 12), |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            interrupteur(ui, actif);
-            ui.label(RichText::new("Widget du chrono de révisions dans la barre du haut").font(bold(13.0)));
-            ui.label(RichText::new(if *actif { "Oui" } else { "Non" }).color(if *actif { theme::OK } else { theme::MUTED }));
-        });
-        ui.label(
-            RichText::new("Affiche le temps de la matière en cours : un clic ouvre la liste des matières pour changer de matière, lancer ou mettre en pause le chrono.")
-                .font(regular(12.5))
-                .color(theme::MUTED),
+        theme::reglage(
+            ui,
+            actif,
+            "Widget du chrono de révisions dans la barre du haut",
+            Some("Affiche le temps de la matière en cours : un clic ouvre la liste des matières pour changer de matière, lancer ou mettre en pause le chrono."),
+            theme::VELVET_ORANGE,
         );
         if *actif {
             let (texte, couleur) = match etat {
@@ -247,22 +239,4 @@ pub fn barre_ubuntu(ui: &mut egui::Ui, actif: &mut bool, etat: Option<crate::bar
             ui.label(RichText::new(texte).font(regular(12.5)).color(couleur));
         }
     });
-}
-
-/// Interrupteur oui/non (slider) à la place d'une case à cocher.
-#[cfg(target_os = "linux")]
-fn interrupteur(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let taille = egui::vec2(38.0, 20.0);
-    let (rect, mut resp) = ui.allocate_exact_size(taille, egui::Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let fond = theme::MUTED.gamma_multiply(0.4).lerp_to_gamma(theme::OK, t);
-    let r = rect.height() / 2.0;
-    ui.painter().rect_filled(rect, r, fond);
-    let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
-    ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 2.5, egui::Color32::WHITE);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

@@ -1,5 +1,5 @@
 use super::agenda::{self, DAY_END, DAY_HOURS, DAY_START};
-use super::card::{course_card, lunch_pill};
+use super::card::{course_card, lunch_pill, resto_pill};
 use super::theme::{self, mono, mono_bold};
 use super::{Action, jour_court};
 use crate::cache::Store;
@@ -119,6 +119,7 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
 
         // Cours
         for i in 0..n_days {
+            let mut pilled = false;
             let d = monday + Duration::days(i as i64);
             let mut day: Vec<&Cours> = week.iter().copied().filter(|c| c.date() == d).collect();
             day.sort_by_key(|c| (c.start, c.end));
@@ -144,23 +145,29 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
                     let h = yb - ya;
                     if h >= 22.0 {
                         let centre = pos2(col_x(i) + col_w / 2.0, (ya + yb) / 2.0);
-                        // Un seul bouton resto dans la semaine (colonne d'aujourd'hui) : cinq boutons identiques
-                        // surchargeaient la grille. Les autres jours gardent une simple mention de la pause.
-                        if d == today {
-                            let r = Rect::from_center_size(centre, vec2(col_w - 8.0, (h - 6.0).min(36.0)));
-                            if lunch_pill(ui, r, gap, ui.id().with(("lunch", i))) {
-                                action = Some(Action::Restos);
-                            }
-                        } else {
-                            painter.text(
-                                centre,
-                                Align2::CENTER_CENTER,
-                                format!("Pause déj · {}", fmt_duration(gap)),
-                                theme::regular(12.0),
-                                theme::DIM,
-                            );
+                        let r = Rect::from_center_size(centre, vec2(col_w - 8.0, (h - 6.0).min(36.0)));
+                        if lunch_pill(ui, r, gap, ui.id().with(("lunch", i))) {
+                            action = Some(Action::Restos);
                         }
+                        pilled = true;
                     }
+                }
+            }
+            if !pilled {
+                // pas de vraie pause : bouton à l'heure du repas (trou libre, sinon à côté des cours)
+                let (gs, ge, free) = agenda::lunch_spot(&day, d);
+                let (ya, yb) = (y_of(gs), y_of(ge));
+                let r = if free {
+                    Rect::from_center_size(
+                        pos2(col_x(i) + col_w / 2.0, (ya + yb) / 2.0),
+                        vec2(col_w - 8.0, (yb - ya - 6.0).clamp(22.0, 36.0)),
+                    )
+                } else {
+                    let w = (col_w - 8.0).min(96.0);
+                    Rect::from_center_size(pos2(col_x(i) + col_w - 4.0 - w / 2.0, ya), vec2(w, 24.0))
+                };
+                if resto_pill(ui, r, ui.id().with(("resto_fb", i))) {
+                    action = Some(Action::Restos);
                 }
             }
         }

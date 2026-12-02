@@ -24,11 +24,12 @@ enum Msg {
 enum Vue {
     Top,
     Profil(String),
-    Reglages,
 }
 
 pub struct Classement {
     pub show: bool,
+    /// Demande d'ouvrir les réglages (écran « Paramètres »), lue par l'appli après `window`.
+    pub ouvrir_reglages: bool,
     rt: tokio::runtime::Handle,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -58,6 +59,7 @@ impl Classement {
         let (tx, rx) = mpsc::channel();
         Self {
             show: false,
+            ouvrir_reglages: false,
             rt,
             tx,
             rx,
@@ -191,7 +193,7 @@ impl Classement {
         cfg.save();
     }
 
-    pub fn window(&mut self, ctx: &egui::Context, cfg: &mut Config, chrono: &Chrono) {
+    pub fn window(&mut self, ctx: &egui::Context, cfg: &mut Config, _chrono: &Chrono) {
         if !self.show {
             return;
         }
@@ -225,7 +227,6 @@ impl Classement {
             match self.vue.clone() {
                 Vue::Top => self.vue_top(ui, ctx, cfg),
                 Vue::Profil(id) => self.vue_profil(ui, ctx, cfg, &id),
-                Vue::Reglages => self.vue_reglages(ui, ctx, cfg, chrono),
             }
         });
         self.show = open;
@@ -280,7 +281,7 @@ impl Classement {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Button::new("Réglages").min_size(egui::vec2(0.0, h))).clicked() {
-                    self.vue = Vue::Reglages;
+                    self.ouvrir_reglages = true;
                 }
             });
         });
@@ -390,11 +391,21 @@ impl Classement {
         }
     }
 
-    fn vue_reglages(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, cfg: &mut Config, chrono: &Chrono) {
+    /// Réglages du classement (participation, visibilité, envoi, compte), affichés dans « Paramètres ».
+    pub fn reglages_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, cfg: &mut Config, chrono: &Chrono) {
         let page = crate::ui::page::is_page(ctx);
-        let h = if page { 44.0 } else { 26.0 };
-        if ui.add(egui::Button::new("‹ Classement").min_size(egui::vec2(0.0, h))).clicked() {
-            self.vue = Vue::Top;
+        if cfg.classement_url.trim().is_empty() {
+            ui.label(RichText::new("Serveur du classement non configuré (champ `classement_url` de config.json).").color(theme::MUTED));
+            return;
+        }
+        if self.compte.is_none() {
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Pas encore inscrit : l'inscription se fait toute seule avec ta messagerie dès qu'elle est connectée.")
+                        .color(theme::MUTED),
+                )
+                .wrap(),
+            );
             return;
         }
         ui.add_space(4.0);
@@ -403,27 +414,32 @@ impl Classement {
         }
         let before = cfg.classement.clone();
         let p = &mut cfg.classement;
-        ui.label(RichText::new("PARTICIPATION").font(bold(11.5)).color(theme::DIM));
-        ui.checkbox(&mut p.participe, "Participer au classement");
+        theme::section(ui, "PARTICIPATION", theme::VELVET_PINK);
+        theme::reglage(ui, &mut p.participe, "Participer au classement", None, theme::VELVET_PINK);
         ui.add_enabled_ui(p.participe, |ui| {
-            ui.checkbox(&mut p.profil_public, "Profil public (sinon tu n'apparais pas et ton profil est fermé)");
+            theme::reglage(ui, &mut p.profil_public, "Profil public (sinon tu n'apparais pas et ton profil est fermé)", None, theme::VELVET_PINK);
             ui.add_space(8.0);
-            ui.label(RichText::new("NOM AFFICHÉ").font(bold(11.5)).color(theme::DIM));
-            ui.radio_value(&mut p.nom, NomAffiche::Complet, "Prénom Nom");
-            ui.radio_value(&mut p.nom, NomAffiche::Initiale, "Prénom + initiale");
-            ui.radio_value(&mut p.nom, NomAffiche::Pseudo, "Pseudo");
+            theme::section(ui, "NOM AFFICHÉ", theme::VELVET_PINK);
+            let mut i = match p.nom {
+                NomAffiche::Complet => 0,
+                NomAffiche::Initiale => 1,
+                NomAffiche::Pseudo => 2,
+            };
+            theme::segments(ui, &mut i, &["Prénom Nom", "Prénom + initiale", "Pseudo"], theme::VELVET_PINK);
+            p.nom = [NomAffiche::Complet, NomAffiche::Initiale, NomAffiche::Pseudo][i];
+            ui.add_space(4.0);
             if p.nom == NomAffiche::Pseudo {
                 ui.add(egui::TextEdit::singleline(&mut p.pseudo).hint_text("Pseudo").char_limit(24).desired_width(220.0));
             }
             ui.add_space(8.0);
-            ui.label(RichText::new("CE QUI EST VISIBLE").font(bold(11.5)).color(theme::DIM));
-            ui.checkbox(&mut p.total, "Temps total (nécessaire pour figurer au classement)");
-            ui.checkbox(&mut p.matieres, "Matières révisées");
-            ui.checkbox(&mut p.horaires, "Horaires (quand je révise)");
-            ui.checkbox(&mut p.serie, "Série de jours consécutifs");
+            theme::section(ui, "CE QUI EST VISIBLE", theme::VELVET_PINK);
+            theme::reglage(ui, &mut p.total, "Temps total (nécessaire pour figurer au classement)", None, theme::VELVET_PINK);
+            theme::reglage(ui, &mut p.matieres, "Matières révisées", None, theme::VELVET_PINK);
+            theme::reglage(ui, &mut p.horaires, "Horaires (quand je révise)", None, theme::VELVET_PINK);
+            theme::reglage(ui, &mut p.serie, "Série de jours consécutifs", None, theme::VELVET_PINK);
             ui.add_space(8.0);
-            ui.label(RichText::new("COMPTAGE").font(bold(11.5)).color(theme::DIM));
-            ui.checkbox(&mut p.compter_manuel, "Compter les minutes ajoutées à la main");
+            theme::section(ui, "COMPTAGE", theme::VELVET_PINK);
+            theme::reglage(ui, &mut p.compter_manuel, "Compter les minutes ajoutées à la main", None, theme::VELVET_PINK);
         });
         ui.add_space(6.0);
         ui.add(egui::Label::new(RichText::new("Ce que tu masques n'est jamais envoyé. Les notes de révision ne le sont jamais. Rendre un aspect privé l'efface du serveur à l'envoi suivant.").font(regular(12.5)).color(theme::MUTED)).wrap());
@@ -438,12 +454,12 @@ impl Classement {
             Some(Err(e)) => ui.label(RichText::new(format!("Dernier envoi : {e}")).font(theme::mono(11.5)).color(theme::WARN)),
             None => ui.label(RichText::new("Aucun envoi").font(theme::mono(11.5)).color(theme::DIM)),
         };
-        if ui.add(egui::Button::new("Envoyer maintenant").min_size(egui::vec2(0.0, h))).clicked() {
+        if theme::bouton(ui, "Envoyer maintenant", theme::Role::Primary, theme::VELVET_PINK, page) {
             self.push(ctx, cfg, chrono);
         }
         ui.add_space(14.0);
         ui.separator();
-        ui.label(RichText::new("COMPTE").font(bold(11.5)).color(theme::DIM));
+        theme::section(ui, "COMPTE", theme::VELVET_PINK);
         if let Some(c) = &self.compte {
             let v = if c.verified { "adresse vérifiée" } else { "adresse non vérifiée" };
             ui.label(RichText::new(format!("{} · {v}", c.email)).color(theme::MUTED));
@@ -451,17 +467,17 @@ impl Classement {
         if self.confirm_delete {
             ui.add(egui::Label::new(RichText::new("Supprimer ton compte et toutes tes données du serveur ?").color(theme::WARN)).wrap());
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new("Supprimer").min_size(egui::vec2(0.0, h))).clicked()
+                if theme::bouton(ui, "Supprimer", theme::Role::Destructive, theme::NOW, page)
                     && let Some(c) = self.compte.clone()
                 {
                     let url = cfg.classement_url.clone();
                     self.spawn(ctx, async move { Msg::Deleted(api::delete_account(&url, &c.token).await) });
                 }
-                if ui.add(egui::Button::new("Annuler").min_size(egui::vec2(0.0, h))).clicked() {
+                if theme::bouton(ui, "Annuler", theme::Role::Normal, theme::VELVET_PINK, page) {
                     self.confirm_delete = false;
                 }
             });
-        } else if ui.add(egui::Button::new("Supprimer mon compte et mes données").min_size(egui::vec2(0.0, h))).clicked() {
+        } else if theme::bouton(ui, "Supprimer mon compte et mes données", theme::Role::Destructive, theme::NOW, page) {
             self.confirm_delete = true;
         }
     }
@@ -495,7 +511,7 @@ fn profil_contenu(ui: &mut egui::Ui, p: &Profil) {
     let parse = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok();
     if let Some(days) = &p.days {
         ui.add_space(10.0);
-        ui.label(RichText::new("PAR SEMAINE").font(bold(11.5)).color(theme::DIM));
+        theme::section(ui, "PAR SEMAINE", theme::VELVET_PINK);
         let mut weeks: BTreeMap<NaiveDate, i64> = BTreeMap::new();
         for d in days {
             if let Some(date) = parse(&d.day) {
@@ -525,7 +541,7 @@ fn profil_contenu(ui: &mut egui::Ui, p: &Profil) {
     }
     if let Some(hours) = &p.hours {
         ui.add_space(10.0);
-        ui.label(RichText::new("QUAND IL RÉVISE").font(bold(11.5)).color(theme::DIM));
+        theme::section(ui, "QUAND IL RÉVISE", theme::VELVET_PINK);
         let mut by_hour = [0i64; 24];
         for d in hours {
             for (i, s) in d.hours.iter().enumerate().take(24) {

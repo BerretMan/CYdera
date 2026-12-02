@@ -43,6 +43,11 @@ fn android_main(app: AndroidApp) {
         let a = ai.clone();
         std::thread::spawn(move || maj::installer(&a, &url, &*rappel));
     });
+    // Documents Moodle : ouverts dans l'appli de l'utilisateur (lecteur PDF…) par `ACTION_VIEW` sur une URI `content://`.
+    if let Some(files) = app.internal_data_path() {
+        let ao = app.clone();
+        cydera_ui::opener::set_opener(move |path, mime| docs::ouvrir(&ao, &files, path, mime));
+    }
     // Widgets d'écran d'accueil : l'app écrit leurs fichiers, puis les fait redessiner.
     let aw = app.clone();
     cydera_ui::widget::set_notifier(move || {
@@ -234,6 +239,96 @@ fn clipboard_set(app: &AndroidApp, text: &str) -> Option<()> {
 /// Mise à jour de l'APK sans code Java : `DownloadManager` télécharge (avec sa propre
 /// notification), on interroge son statut chaque seconde (une `NativeActivity` n'a pas de
 /// `BroadcastReceiver`), puis on ouvre l'installeur système sur l'URI `content://` obtenue.
+/// Ouverture d'un document téléchargé : `ACTION_VIEW` sur `content://fr.cydera.app.docs/<chemin relatif>`, servi en
+/// lecture seule par `DocProvider.java`, avec une autorisation de lecture temporaire pour l'appli qui l'ouvre.
+mod docs {
+    use android_activity::AndroidApp;
+    use jni::objects::{JObject, JString, JValue};
+    use std::mem::ManuallyDrop;
+    use std::path::Path;
+
+    const AUTORITE: &str = "fr.cydera.app.docs";
+    const FLAG_LECTURE_URI: i32 = 0x0000_0001;
+    const FLAG_NOUVELLE_TACHE: i32 = 0x1000_0000;
+
+    /// Encodage pour-cent d'un segment d'URI (tout sauf les caractères non réservés).
+    fn encoder(seg: &str) -> String {
+        seg.bytes()
+            .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+            .collect()
+    }
+
+    /// `content://fr.cydera.app.docs/data/cydera/moodle/<cours>/<fichier>` pour un chemin sous le dossier de l'appli.
+    fn uri_de(files: &Path, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(files).ok()?;
+        let segs: Vec<String> = rel.components().map(|c| encoder(&c.as_os_str().to_string_lossy())).collect();
+        (!segs.is_empty()).then(|| format!("content://{AUTORITE}/{}", segs.join("/")))
+    }
+
+    pub fn ouvrir(app: &AndroidApp, files: &Path, path: &Path, mime: &str) -> Result<(), String> {
+        let uri = uri_de(files, path).ok_or("Fichier hors du dossier de l'appli.")?;
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) };
+        vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+            let activity = ManuallyDrop::new(unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) });
+            let s = JString::from_str(env, &uri)?;
+            let uri = env
+                .call_static_method(
+                    jni::jni_str!("android/net/Uri"),
+                    jni::jni_str!("parse"),
+                    jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                    &[JValue::Object(&s)],
+                )?
+                .l()?;
+            let action = JString::from_str(env, "android.intent.action.VIEW")?;
+            let intent = env.new_object(
+                jni::jni_str!("android/content/Intent"),
+                jni::jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&action)],
+            )?;
+            let mime = JString::from_str(env, mime)?;
+            env.call_method(
+                &intent,
+                jni::jni_str!("setDataAndType"),
+                jni::jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
+                &[JValue::Object(&uri), JValue::Object(&mime)],
+            )?;
+            env.call_method(
+                &intent,
+                jni::jni_str!("addFlags"),
+                jni::jni_sig!("(I)Landroid/content/Intent;"),
+                &[JValue::Int(FLAG_LECTURE_URI | FLAG_NOUVELLE_TACHE)],
+            )?;
+            env.call_method(
+                &*activity,
+                jni::jni_str!("startActivity"),
+                jni::jni_sig!("(Landroid/content/Intent;)V"),
+                &[JValue::Object(&intent)],
+            )?;
+            Ok(())
+        })
+        .map_err(|e| {
+            log::warn!("ouverture du document : {e}");
+            "Aucune application ne peut ouvrir ce fichier (installe un lecteur PDF).".to_string()
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn uri_encodee() {
+            let files = Path::new("/data/user/0/fr.cydera.app/files");
+            let p = files.join("data/cydera/moodle/2256/Cours JPA (v2) é.pdf");
+            assert_eq!(
+                uri_de(files, &p).as_deref(),
+                Some("content://fr.cydera.app.docs/data/cydera/moodle/2256/Cours%20JPA%20%28v2%29%20%C3%A9.pdf")
+            );
+            assert!(uri_de(files, Path::new("/ailleurs/x.pdf")).is_none());
+        }
+    }
+}
+
 mod maj {
     use android_activity::AndroidApp;
     use cydera_ui::update::Etat;

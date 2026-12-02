@@ -6,11 +6,14 @@ impl App {
         let mut force = false;
         let mut quit = false;
         let mut toggle_mail = false;
+        let mut toggle_docs = false;
         let mut toggle_resto = false;
         let mut back = false;
         let typing = ctx.egui_wants_keyboard_input();
         // Une fenêtre ouverte (mails, examens, notes…) garde le clavier : l'agenda ne bouge plus derrière.
         let overlay = self.mail.show
+            || self.moodle.show
+            || self.moodle.pdf_open()
             || self.show_exams
             || self.show_rev
             || self.show_grades
@@ -76,6 +79,9 @@ impl App {
             if i.key_pressed(Key::U) {
                 toggle_resto = true;
             }
+            if i.key_pressed(Key::O) {
+                toggle_docs = true;
+            }
             if i.key_pressed(Key::C) {
                 self.show_rev = !self.show_rev;
             }
@@ -100,6 +106,8 @@ impl App {
             if i.key_pressed(Key::Escape) {
                 if self.detail.is_some() {
                     self.detail = None;
+                } else if self.moodle.pdf_open() {
+                    self.moodle.pdf_escape();
                 } else {
                     self.show_exams = false;
                     self.show_rev = false;
@@ -109,6 +117,9 @@ impl App {
                     self.show_resto = false;
                     if self.mail.show && !self.mail.close_message() {
                         self.mail.show = false;
+                    }
+                    if self.moodle.show && !self.moodle.back() {
+                        self.moodle.show = false;
                     }
                     if !self.grades_ui.back() {
                         self.show_grades = false;
@@ -130,6 +141,9 @@ impl App {
         }
         if mail_del {
             self.mail.trash_selected(ctx);
+        }
+        if toggle_docs {
+            self.moodle.toggle(ctx);
         }
         if toggle_mail {
             self.mail.toggle(ctx);

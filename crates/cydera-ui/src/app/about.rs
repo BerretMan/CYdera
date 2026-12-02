@@ -1,4 +1,4 @@
-//! Écran « À propos » et actions de mise à jour.
+//! Écran « Paramètres » et actions de mise à jour.
 use super::*;
 
 impl App {
@@ -26,22 +26,35 @@ impl App {
         self.barre.mesurer(ctx);
         #[cfg(target_os = "linux")]
         let barre_etat = self.barre.etat();
-        let win = egui::Window::new(RichText::new("À propos").font(bold(18.0)))
+        let win = egui::Window::new(RichText::new("Paramètres").font(bold(18.0)))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(420.0_f32.min(ctx.content_rect().width() - 24.0));
         let hauteur = (ctx.content_rect().height() - 110.0).max(200.0);
         let mut contenu = |ui: &mut egui::Ui| {
-            ui.label(RichText::new("CYDERA").font(bold(30.0)));
+            ui.label(RichText::new("CYDERA").font(bold(30.0)).color(theme::ACCENT));
             ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::DIM));
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Emploi du temps CY Tech (Celcat), mails étudiants et chrono de révisions, dans une seule appli de bureau.")
                     .color(theme::MUTED),
             );
+            ui.add_space(10.0);
+            maj_action = ui::update::apropos(ui, &self.maj, &mut maj_auto);
+            #[cfg(target_os = "linux")]
+            {
+                ui.add_space(12.0);
+                ui::update::barre_ubuntu(ui, &mut barre, barre_etat);
+            }
             ui.add_space(12.0);
-            ui.label(RichText::new("AUTEURS").font(bold(11.5)).color(theme::DIM));
+            theme::section(ui, "CLASSEMENT", theme::VELVET_PINK);
+            theme::card_tint(ui, theme::VELVET_PINK, Margin::symmetric(14, 12), |ui| {
+                ui.set_width(ui.available_width());
+                self.classement.reglages_ui(ui, ctx, &mut self.cfg, &self.chrono);
+            });
+            ui.add_space(12.0);
+            theme::section(ui, "AUTEURS", theme::VELVET_ORCHID);
             for (idx, (nom, role, lien, url)) in [
                 ("Lucas", "Idée, conception et tests", "github.com/BerretMan", "https://github.com/BerretMan"),
                 ("Claude", "Assistant IA d'Anthropic : développement", "claude.ai", "https://claude.ai"),
@@ -50,7 +63,7 @@ impl App {
             .enumerate()
             {
                 let tex = self.credit_tex(ctx, idx);
-                let resp = theme::card(ui, Margin::symmetric(14, 12), |ui| {
+                let resp = theme::card_tint(ui, if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE }, Margin::symmetric(14, 12), |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.add(
@@ -59,7 +72,7 @@ impl App {
                                 .corner_radius(egui::CornerRadius::same(if idx == 0 { 28 } else { 14 })),
                         );
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(nom).font(bold(16.0)));
+                            ui.label(RichText::new(nom).font(bold(16.0)).color(if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE }));
                             ui.label(RichText::new(role).color(theme::MUTED));
                             ui.hyperlink_to(lien, url);
                         });
@@ -71,16 +84,9 @@ impl App {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 }
             }
-            ui.add_space(8.0);
-            maj_action = ui::update::apropos(ui, &self.maj, &mut maj_auto);
-            #[cfg(target_os = "linux")]
-            {
-                ui.add_space(12.0);
-                ui::update::barre_ubuntu(ui, &mut barre, barre_etat);
-            }
             ui.add_space(12.0);
-            ui.label(RichText::new("STACK TECHNIQUE").font(bold(11.5)).color(theme::DIM));
-            theme::card(ui, Margin::symmetric(14, 12), |ui| {
+            theme::section(ui, "STACK TECHNIQUE", theme::VELVET_PURPLE);
+            theme::card_tint(ui, theme::VELVET_PURPLE, Margin::symmetric(14, 12), |ui| {
                 ui.set_width(ui.available_width());
                 let lignes = [
                     ("Langage", "Rust (édition 2024), workspace multi-crates : core, sync, ui, desktop, android"),
@@ -99,13 +105,13 @@ impl App {
                     if i > 0 {
                         ui.add_space(6.0);
                     }
-                    ui.label(RichText::new(k).font(bold(12.5)));
+                    ui.label(RichText::new(k).font(bold(12.5)).color(theme::VELVET_PURPLE));
                     ui.label(RichText::new(v).font(regular(12.5)).color(theme::MUTED));
                 }
             });
         };
         // Téléphone : la page défile d'elle-même. Bureau : la fenêtre a une hauteur bornée, le contenu défile dedans.
-        ui::page::show(ctx, egui::Id::new("about"), "À propos", win, Some(&mut open), true, |ui| {
+        ui::page::show(ctx, egui::Id::new("about"), "Paramètres", win, Some(&mut open), true, |ui| {
             if ui::page::is_page(ui.ctx()) {
                 contenu(ui);
             } else {

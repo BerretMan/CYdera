@@ -24,6 +24,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Documents Moodle téléchargés, ouverts dans une autre appli (lecteur PDF…) : lecture seule, non exporté. -->
+        <provider android:name="fr.cydera.app.DocProvider" android:authorities="fr.cydera.app.docs"
+            android:exported="false" android:grantUriPermissions="true" />
         <!-- Widgets d'écran d'accueil (code Java : apps/android/java, compilé par build-apk.sh). -->
         <receiver android:name="fr.cydera.app.ChronoWidget" android:exported="true" android:label="@string/widget_chrono">
             <intent-filter>

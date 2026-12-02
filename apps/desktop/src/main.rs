@@ -86,6 +86,36 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    // `cydera --moodle [id]` : liste les cours Moodle, ou les documents du cours `id`, sans interface.
+    if std::env::args().any(|a| a == "--moodle") {
+        let cfg = config::Config::load();
+        let Some(pwd) = config::load_mail_password() else {
+            eprintln!("Mot de passe ENT introuvable (CYU_MAIL_PASSWORD ou ~/CYU_MAIL_PASSWORD)");
+            std::process::exit(1);
+        };
+        let id = std::env::args().skip_while(|a| a != "--moodle").nth(1).and_then(|s| s.parse::<u64>().ok());
+        let res: Result<(), cydera_core::moodle::Error> = rt.block_on(async {
+            match id {
+                None => {
+                    for c in cydera_core::moodle::courses("", &cfg.mail_user, &pwd).await? {
+                        println!("{:>6}  {}", c.id, c.name);
+                    }
+                }
+                Some(id) => {
+                    for i in cydera_core::moodle::contents("", &cfg.mail_user, &pwd, id).await? {
+                        println!("{:<28} {:?}/{} {} — {}", i.section, i.kind, i.ext, i.title, i.url);
+                    }
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = res {
+            eprintln!("Erreur : {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     // Import des fiches ECTS (PDF) : dialogue du système + lecteur, propres au PC.
     cydera_ui::files::set_pdf_picker(|| {
         rfd::FileDialog::new().set_title("Fiche ECTS (PDF)").add_filter("PDF", &["pdf", "PDF"]).pick_file()

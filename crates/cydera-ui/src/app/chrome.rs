@@ -59,7 +59,6 @@ impl App {
             if menu {
                 // Cibles généreuses (HIG accessibility.md › Controls) + raccourci clavier affiché à droite.
                 let key = match which {
-                    Act::Resto => "U",
                     Act::Exams => "E",
                     Act::Mails => "M",
                     Act::Rev => "C",
@@ -74,13 +73,6 @@ impl App {
             ui.add_enabled(enabled, b).on_hover_text(tip).clicked()
         };
         let clicked = match which {
-            Act::Resto => {
-                let c = btn(ui, "Resto U".to_string(), theme::TEXT, self.show_resto, "Menus des restos U (U)", true);
-                if c {
-                    self.toggle_resto(ctx);
-                }
-                c
-            }
             Act::Exams => {
                 let n = self.upcoming_exams().len();
                 let next = self.upcoming_exams().first().map(|c| (c.date() - now().date()).num_days());
@@ -154,20 +146,34 @@ impl App {
                 c
             }
             Act::About => {
-                let c = btn(ui, "Infos".to_string(), theme::TEXT, self.show_about, "À propos", true);
+                let c = btn(ui, "Paramètres".to_string(), theme::TEXT, self.show_about, "Paramètres", true);
                 if c {
                     self.show_about = !self.show_about;
                 }
                 c
             }
             Act::Refresh => {
-                let label = if self.syncing { "Synchro…" } else { "Actualiser" };
-                let c = btn(ui, label.to_string(), theme::TEXT, false, "R / F5", !self.syncing && self.password.is_some());
+                let enabled = !self.syncing && self.password.is_some();
+                let c = if menu {
+                    // Menu déroulant : le libellé reste lisible.
+                    let label = if self.syncing { "Synchro…" } else { "Actualiser" };
+                    btn(ui, label.to_string(), theme::TEXT, false, "R / F5", enabled)
+                } else {
+                    // Barre du haut : une icône, qui tourne pendant la synchro.
+                    let b = egui::Button::new("").min_size(egui::vec2(34.0, 30.0));
+                    let r = ui.add_enabled(enabled || self.syncing, b).on_hover_text("Actualiser (R / F5)");
+                    let angle = if self.syncing {
+                        ui.ctx().request_repaint();
+                        ui.input(|i| i.time) as f32 * 5.0
+                    } else {
+                        0.0
+                    };
+                    let col = if enabled || self.syncing { theme::TEXT } else { theme::DIM };
+                    ui::icons::refresh(ui.painter(), r.rect.center(), 8.5, if r.hovered() && enabled { theme::ACCENT } else { col }, angle);
+                    r.clicked() && enabled
+                };
                 if c {
                     self.maybe_sync(ctx, true);
-                }
-                if self.syncing && !menu {
-                    ui.spinner();
                 }
                 c
             }
@@ -252,18 +258,7 @@ impl App {
         let label = if unread > 0 { format!("Menu ({unread})") } else { "Menu".to_string() };
         ui.menu_button(label, |ui| {
             ui.set_min_width(240.0);
-            for a in [
-                Act::Resto,
-                Act::Exams,
-                Act::Grades,
-                Act::Mails,
-                Act::Rev,
-                Act::Stats,
-                Act::Classement,
-                Act::Devices,
-                Act::About,
-                Act::Refresh,
-            ] {
+            for a in [Act::Exams, Act::Grades, Act::Mails, Act::Rev, Act::Stats, Act::Classement, Act::Devices, Act::About] {
                 self.action(ui, ctx, a, true);
             }
         });
@@ -271,6 +266,8 @@ impl App {
 
     pub(super) fn header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, bp: Bp) {
         let rtl = egui::Layout::right_to_left(egui::Align::Center);
+        // Les boutons directs + la navigation + le titre demandent ≈ 1450 px : en dessous, tout passe dans le menu.
+        let bp = if bp == Bp::Wide && ui.available_width() < 1450.0 { Bp::Medium } else { bp };
         match bp {
             Bp::Wide => {
                 ui.horizontal(|ui| {
@@ -284,7 +281,6 @@ impl App {
                             Act::Stats,
                             Act::Rev,
                             Act::Mails,
-                            Act::Resto,
                             Act::Grades,
                             Act::Exams,
                         ] {
@@ -302,6 +298,8 @@ impl App {
                     self.title_block(ui, 26.0);
                     ui.with_layout(rtl, |ui| {
                         self.burger(ui, ctx);
+                        ui.add_space(8.0);
+                        self.action(ui, ctx, Act::Refresh, false);
                         if self.chrono.running() {
                             ui.add_space(8.0);
                             self.action(ui, ctx, Act::Rev, false);
@@ -451,6 +449,10 @@ impl App {
             Some("grades")
         } else if self.mail.show {
             Some("mail")
+        } else if self.moodle.pdf_open() {
+            Some("pdf")
+        } else if self.moodle.show {
+            Some("moodle")
         } else if self.show_resto {
             Some("resto")
         } else if self.classement.show {
@@ -482,6 +484,12 @@ impl App {
                 self.mail.close_message();
             }
             Some("mail") => self.mail.show = false,
+            Some("pdf") => self.moodle.close_pdf(),
+            Some("moodle") => {
+                if !self.moodle.back() {
+                    self.moodle.show = false;
+                }
+            }
             Some("resto") => self.show_resto = false,
             Some("classement") => {
                 if !self.classement.back() {
@@ -505,6 +513,7 @@ impl App {
         self.show_rev = false;
         self.show_resto = false;
         self.mail.show = false;
+        self.moodle.show = false;
         // les pages ouvertes depuis « Plus » ou une carte de cours ne restent pas devant le nouvel onglet
         self.show_about = false;
         self.show_devices = false;
@@ -537,7 +546,7 @@ impl App {
         let p2p = devices::status_line(&self.p2p.status());
         let (short, short_c) = self.sync_short();
         let can_sync = !self.syncing && self.password.is_some();
-        let rows_h = 5.0 * 52.0;
+        let rows_h = 7.0 * 52.0;
         let h = 22.0 + rows_h + 14.0 + if p2p.is_some() { 40.0 } else { 24.0 } + 12.0;
         let mut pick: Option<u8> = None;
         let mut close = false;
@@ -569,6 +578,9 @@ impl App {
             let ui = &mut child;
             ui.spacing_mut().item_spacing.y = 0.0;
             // Resto U : l'onglet a laissé sa place aux notes (accessible aussi depuis la pause déjeuner)
+            if ui::mobile::sheet_row(ui, "Documents", "Cours, TD et annales", theme::MUTED, true) {
+                pick = Some(8);
+            }
             if ui::mobile::sheet_row(ui, "Resto U", "Menus du jour", theme::MUTED, true) {
                 pick = Some(5);
             }
@@ -585,7 +597,7 @@ impl App {
             if ui::mobile::sheet_row(ui, "Actualiser", &short, short_c, can_sync) {
                 pick = Some(3);
             }
-            if ui::mobile::sheet_row(ui, "À propos", "", theme::MUTED, true) {
+            if ui::mobile::sheet_row(ui, "Paramètres", "", theme::MUTED, true) {
                 pick = Some(4);
             }
             ui.add_space(10.0);
@@ -602,6 +614,7 @@ impl App {
                 5 => self.toggle_resto(ctx),
                 6 => self.show_stats = true,
                 7 => self.classement.show = true,
+                8 => self.moodle.toggle(ctx),
                 _ => self.show_about = true,
             }
         }
@@ -629,7 +642,7 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    RichText::new("⏴ ⏵ naviguer · T aujourd'hui · S/J vue · E examens · N notes · U resto · C révisions · M mails · P panneau · R actualiser")
+                    RichText::new("⏴ ⏵ naviguer · T aujourd'hui · S/J vue · E examens · N notes · U resto · C révisions · M mails · O documents · P panneau · R actualiser")
                         .font(theme::mono(10.5))
                         .color(theme::DIM),
                 );
@@ -640,6 +653,7 @@ impl App {
     pub(super) fn detail_window(&mut self, ctx: &egui::Context) {
         let Some(c) = self.detail.clone() else { return };
         let mut open = true;
+        let mut docs_for: Option<String> = None;
         let col = theme::kind_color(c.kind);
         let page = ui::page::is_page(ctx);
         let win = egui::Window::new(RichText::new(&c.matiere).font(bold(18.0)))
@@ -670,6 +684,15 @@ impl App {
                 row(ui, "Type", c.category.clone());
             });
             ui.add_space(6.0);
+            let docs = c.kind != crate::model::Kind::Indispo;
+            if docs {
+                let b = egui::Button::new("Documents Moodle")
+                    .min_size(egui::vec2(if page { ui.available_width() } else { 0.0 }, if page { 48.0 } else { 0.0 }));
+                if ui.add(b).on_hover_text("Cours, TD et annales de cette matière").clicked() {
+                    docs_for = Some(c.matiere.clone());
+                }
+                ui.add_space(4.0);
+            }
             let copy = egui::Button::new("Copier")
                 .min_size(egui::vec2(if page { ui.available_width() } else { 0.0 }, if page { 48.0 } else { 0.0 }));
             if ui.add(copy).on_hover_text("Copier le résumé dans le presse-papiers").clicked() {
@@ -684,6 +707,10 @@ impl App {
                 ));
             }
         });
+        if let Some(m) = docs_for {
+            self.detail = None;
+            self.moodle.open_for(ctx, &m);
+        }
         if !open {
             self.detail = None;
         }
