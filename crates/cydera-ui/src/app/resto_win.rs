@@ -37,17 +37,17 @@ pub(super) fn milliers(n: u32) -> String {
 /// Contenu de la carte « fréquentation en direct » d'un resto.
 pub(super) fn live_gauge(ui: &mut egui::Ui, ctx: &egui::Context, r: &resto::Resto, live: Option<&Result<Live, String>>, page: bool) {
     let note = |ui: &mut egui::Ui, t: &str| {
-        ui.add(egui::Label::new(RichText::new(t).font(regular(15.0)).color(theme::MUTED)).wrap());
+        ui.add(egui::Label::new(RichText::new(t).font(regular(15.0)).color(theme::MUTED())).wrap());
     };
     match live {
         None => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Lecture de la jauge…").color(theme::MUTED));
+                ui.label(RichText::new("Lecture de la jauge…").color(theme::MUTED()));
             });
         }
         Some(Err(e)) => {
-            ui.add(egui::Label::new(RichText::new(format!("Jauge indisponible : {e}")).color(theme::NOW)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("Jauge indisponible : {e}")).color(theme::NOW())).wrap());
             ui.add_space(6.0);
             let b = egui::Button::new("PAGE OFFICIELLE ↗").min_size(egui::vec2(0.0, if page { 44.0 } else { 0.0 }));
             if ui.add(b).clicked() {
@@ -62,28 +62,28 @@ pub(super) fn live_gauge(ui: &mut egui::Ui, ctx: &egui::Context, r: &resto::Rest
                     let full = meals >= capacity;
                     let frac = (*meals as f32 / *capacity as f32).clamp(0.0, 1.0);
                     let col = if full {
-                        theme::NOW
+                        theme::NOW()
                     } else {
                         match color.as_str() {
-                            "rouge" => theme::NOW,
-                            "orange" => theme::CM,
-                            "jaune" => theme::WARN,
-                            "vert" => theme::OK,
-                            _ => theme::ACCENT,
+                            "rouge" => theme::NOW(),
+                            "orange" => theme::CM(),
+                            "jaune" => theme::WARN(),
+                            "vert" => theme::OK(),
+                            _ => theme::ACCENT(),
                         }
                     };
-                    ui.label(RichText::new("REPAS DÉJÀ SERVIS").font(theme::mono_bold(10.5)).color(theme::DIM));
+                    ui.label(RichText::new("REPAS DÉJÀ SERVIS").font(theme::mono_bold(10.5)).color(theme::DIM()));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.label(RichText::new(milliers((*meals).min(*capacity))).font(bold(34.0)).color(theme::TEXT));
-                        ui.label(RichText::new(format!("/ {}", milliers(*capacity))).font(regular(17.0)).color(theme::MUTED));
+                        ui.label(RichText::new(milliers((*meals).min(*capacity))).font(bold(34.0)).color(theme::TEXT()));
+                        ui.label(RichText::new(format!("/ {}", milliers(*capacity))).font(regular(17.0)).color(theme::MUTED()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(RichText::new(format!("{:.0} %", frac * 100.0)).font(theme::mono_bold(15.0)).color(col));
                         });
                     });
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 10.0), egui::Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(rect, 2.0, theme::LINE);
+                    p.rect_filled(rect, 2.0, theme::LINE());
                     if frac > 0.0 {
                         let mut f = rect;
                         f.set_width((rect.width() * frac).max(3.0));
@@ -91,7 +91,7 @@ pub(super) fn live_gauge(ui: &mut egui::Ui, ctx: &egui::Context, r: &resto::Rest
                     }
                     if full {
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Capacité maximale atteinte.").font(bold(14.0)).color(theme::NOW));
+                        ui.label(RichText::new("Capacité maximale atteinte.").font(bold(14.0)).color(theme::NOW()));
                     }
                 }
             }
@@ -103,7 +103,7 @@ pub(super) fn live_gauge(ui: &mut egui::Ui, ctx: &egui::Context, r: &resto::Rest
             if !l.fresh {
                 t.push_str(" · données en retard");
             }
-            ui.label(RichText::new(t).font(theme::mono(10.5)).color(if l.fresh { theme::DIM } else { theme::WARN }));
+            ui.label(RichText::new(t).font(theme::mono(10.5)).color(if l.fresh { theme::DIM() } else { theme::WARN() }));
         }
     }
 }
@@ -197,7 +197,7 @@ impl App {
             egui::ScrollArea::vertical().id_salt("resto_scroll").auto_shrink([false, false]).max_height(max_h).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 // Fréquentation en direct : repas déjà servis / capacité, lus sur l'API de jauge du Crous.
-                theme::card_ex(ui, theme::CARD, egui::Stroke::new(1.0, theme::LINE), 3, Margin::ZERO, |ui| {
+                theme::card_ex(ui, theme::CARD(), egui::Stroke::new(1.0, theme::LINE()), 3, Margin::ZERO, |ui| {
                     ui.set_width(ui.available_width());
                     ui::telemetry::module_header(ui, "LIVE://FRÉQUENTATION", r.name);
                     egui::Frame::new().inner_margin(Margin::same(12)).show(ui, |ui| {
@@ -209,14 +209,14 @@ impl App {
                 match &self.resto_data[tab] {
                     None => {
                         ui.add_space(20.0);
-                        ui.label(RichText::new("Chargement des menus…").color(theme::MUTED));
+                        ui.label(RichText::new("Chargement des menus…").color(theme::MUTED()));
                     }
                     Some(Err(e)) => {
-                        ui.add(egui::Label::new(RichText::new(format!("Impossible de lire les menus : {e}")).color(theme::NOW)).wrap());
+                        ui.add(egui::Label::new(RichText::new(format!("Impossible de lire les menus : {e}")).color(theme::NOW())).wrap());
                     }
                     Some(Ok(d)) => {
                         if d.days.is_empty() {
-                            ui.label(RichText::new("Aucun menu publié pour le moment.").color(theme::MUTED));
+                            ui.label(RichText::new("Aucun menu publié pour le moment.").color(theme::MUTED()));
                         } else {
                             let idx = day_pick
                                 .and_then(|x| d.days.iter().position(|m| m.date == x))
@@ -250,15 +250,15 @@ impl App {
                             });
                             ui.add_space(6.0);
                             if day.meals.is_empty() {
-                                ui.label(RichText::new("Pas de menu ce jour-là.").color(theme::MUTED));
+                                ui.label(RichText::new("Pas de menu ce jour-là.").color(theme::MUTED()));
                             }
                             for meal in &day.meals {
-                                theme::card_ex(ui, theme::CARD, egui::Stroke::new(1.0, theme::LINE), 3, Margin::ZERO, |ui| {
+                                theme::card_ex(ui, theme::CARD(), egui::Stroke::new(1.0, theme::LINE()), 3, Margin::ZERO, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui::telemetry::module_header(ui, &format!("[{}]", meal.name.to_uppercase()), r.name);
                                     egui::Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
                                         ui.set_width(ui.available_width());
-                                        ui.label(RichText::new("PLAT DU JOUR").font(theme::mono_bold(11.5)).color(theme::CM));
+                                        ui.label(RichText::new("PLAT DU JOUR").font(theme::mono_bold(11.5)).color(theme::CM()));
                                         ui.add_space(4.0);
                                         match meal.plat_du_jour() {
                                             Some(items) => {
@@ -268,14 +268,14 @@ impl App {
                                                 }
                                             }
                                             None => {
-                                                ui.label(RichText::new("Pas de plat du jour annoncé.").font(regular(15.0)).color(theme::MUTED));
+                                                ui.label(RichText::new("Pas de plat du jour annoncé.").font(regular(15.0)).color(theme::MUTED()));
                                             }
                                         }
                                         // Autres chaînes (grillade + frites, entrées / desserts…), un cran plus petites.
                                         for (cat, items) in meal.autres() {
                                             ui.add_space(10.0);
                                             let titre = if cat.is_empty() { "AUTRE".to_string() } else { cat.to_uppercase() };
-                                            ui.label(RichText::new(titre).font(theme::mono_bold(11.5)).color(theme::ACCENT));
+                                            ui.label(RichText::new(titre).font(theme::mono_bold(11.5)).color(theme::ACCENT()));
                                             ui.add_space(2.0);
                                             for it in items {
                                                 ui.add(egui::Label::new(RichText::new(format!("·  {it}")).font(regular(16.0))).wrap());
@@ -298,7 +298,7 @@ impl App {
                     egui::Label::new(
                         RichText::new("Menus et fréquentation viennent du Crous (site du Crous Bordeaux-Aquitaine et jauge restos.lescrous.fr, relue chaque minute).")
                             .font(regular(11.5))
-                            .color(theme::DIM),
+                            .color(theme::DIM()),
                     )
                     .wrap(),
                 );

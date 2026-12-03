@@ -139,7 +139,8 @@ pub fn paint_pull(ctx: &Context, area: Rect) {
     let ready = h >= PULL_TRIGGER;
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("cydera_pull")));
     let y = area.top() + h / 2.0;
-    let (txt, col) = if ready { ("↑ RELÂCHER POUR SYNCHRONISER", theme::ACCENT) } else { ("↓ TIRER POUR SYNCHRONISER", theme::MUTED) };
+    let (txt, col) =
+        if ready { ("↑ RELÂCHER POUR SYNCHRONISER", theme::ACCENT()) } else { ("↓ TIRER POUR SYNCHRONISER", theme::MUTED()) };
     let a = (h / PULL_TRIGGER).clamp(0.0, 1.0);
     painter.text(pos2(area.center().x, y), Align2::CENTER_CENTER, txt, mono_bold(11.5), col.gamma_multiply(a));
 }

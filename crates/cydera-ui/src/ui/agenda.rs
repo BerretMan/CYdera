@@ -8,7 +8,7 @@ use super::{Action, date_longue, jour_court};
 use crate::cache::Store;
 use crate::model::{Cours, fmt_duration, stats};
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Weekday};
-use eframe::egui::{self, Align2, Color32, CornerRadius, Rect, Sense, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, CornerRadius, Rect, Sense, Stroke, pos2, vec2};
 
 const GUTTER: f32 = 50.0; // heures à gauche
 const RAIL_X: f32 = 56.0; // rail vertical
@@ -98,6 +98,9 @@ pub fn lunch_spot(day: &[&Cours], d: NaiveDate) -> (NaiveDateTime, NaiveDateTime
 }
 
 pub fn show(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDateTime) -> Option<Action> {
+    if enlarged_floor(ui) > 0.0 {
+        return show_enlarged(ui, store, selected, now);
+    }
     let mut action = week_pills(ui, store, selected, now.date());
     ui.add_space(12.0);
 
@@ -105,7 +108,7 @@ pub fn show(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDat
     // Résumé en langage courant (le jour est déjà indiqué par la pastille cyan au-dessus).
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(summary(&day)).font(regular(13.0)).color(theme::MUTED));
+        ui.label(egui::RichText::new(summary(&day)).font(regular(13.0)).color(theme::MUTED()));
     });
     ui.add_space(10.0);
 
@@ -116,7 +119,35 @@ pub fn show(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDat
             empty(ui, store, selected);
             return;
         }
-        if let Some(a) = timeline(ui, &day, selected, now, viewport_h - 2.0, 0.0) {
+        if let Some(a) = timeline(ui, &day, selected, now, viewport_h - 2.0, enlarged_floor(ui)) {
+            action = Some(a);
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(super::gesture::SCROLL_Y), scroll.state.offset.y));
+    action
+}
+
+/// Plancher de hauteur par heure quand le texte est agrandi : la journée entière ne tient plus à
+/// l'écran, on la fait défiler plutôt que d'écraser les cours (HIG `accessibility.md › Vision`).
+/// Sans agrandissement, 0 : toute la journée reste visible sans défiler.
+pub fn enlarged_floor(ui: &egui::Ui) -> f32 {
+    if ui.ctx().zoom_factor() > 1.05 { 44.0 } else { 0.0 }
+}
+
+/// Texte agrandi : les pastilles des jours et le résumé défilent avec la frise (sinon, à 200 %, il ne
+/// reste plus de place pour les cours).
+fn show_enlarged(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDateTime) -> Option<Action> {
+    let mut action = None;
+    let day: Vec<&Cours> = store.day(selected).collect();
+    let viewport_h = ui.available_height();
+    let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        action = week_pills(ui, store, selected, now.date());
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(egui::RichText::new(summary(&day)).font(regular(13.0)).color(theme::MUTED())).wrap());
+        ui.add_space(8.0);
+        if day.is_empty() {
+            empty(ui, store, selected);
+        } else if let Some(a) = timeline(ui, &day, selected, now, viewport_h, enlarged_floor(ui)) {
             action = Some(a);
         }
     });
@@ -171,16 +202,16 @@ pub fn timeline(
         let m = DAY_START + h * 30;
         let y = top + (m - DAY_START) as f32 / 60.0 * hour_px;
         let full = m % 60 == 0 || m == DAY_END;
-        let col = if full { theme::LINE_FAINT } else { theme::LINE_FAINT.gamma_multiply(0.45) };
+        let col = if full { theme::LINE_FAINT() } else { theme::LINE_FAINT().gamma_multiply(0.45) };
         p.line_segment([pos2(left + CARDS_X - 4.0, y), pos2(right, y)], Stroke::new(1.0, col));
         // l'heure de début en gras occupe ~[ys + 7, ys + 21] : on efface les heures pleines qui la toucheraient
         if full && !starts.iter().any(|(ys, _, _)| y - ys > -12.0 && y - ys < 30.0) {
             let label = format!("{:02}:{:02}", m / 60, m % 60);
-            p.text(pos2(left + GUTTER - 4.0, y), Align2::RIGHT_CENTER, label, mono(11.0), theme::DIM);
+            p.text(pos2(left + GUTTER - 4.0, y), Align2::RIGHT_CENTER, label, mono(11.0), theme::DIM());
         }
     }
     // rail sur toute la journée
-    p.line_segment([pos2(left + RAIL_X, top), pos2(left + RAIL_X, top + DAY_HOURS * hour_px)], Stroke::new(2.0, theme::LINE));
+    p.line_segment([pos2(left + RAIL_X, top), pos2(left + RAIL_X, top + DAY_HOURS * hour_px)], Stroke::new(2.0, theme::LINE()));
 
     // pauses entre groupes de cours
     let mut pilled = false;
@@ -202,7 +233,7 @@ pub fn timeline(
                 Align2::LEFT_CENTER,
                 format!("Pause · {}", fmt_duration(gap)),
                 regular(12.0),
-                theme::DIM,
+                theme::DIM(),
             );
         }
     }
@@ -237,25 +268,25 @@ pub fn timeline(
 
     // heures de début + pastilles sur le rail
     for (y, s, past) in &starts {
-        let tcol = if *past { theme::DIM } else { theme::TEXT };
+        let tcol = if *past { theme::DIM() } else { theme::TEXT() };
         p.text(pos2(left + GUTTER - 4.0, y + 7.0), Align2::RIGHT_TOP, s.format("%H:%M").to_string(), mono_bold(13.0), tcol);
         let first = day.iter().find(|c| c.start == *s).copied();
-        let col = first.map_or(theme::ACCENT, |c| theme::kind_color(c.kind));
+        let col = first.map_or(theme::ACCENT(), |c| theme::kind_color(c.kind));
         let live = day.iter().any(|c| c.start == *s && c.is_now(now));
         let pt = pos2(left + RAIL_X, y + 15.0);
         if live {
             p.circle_filled(pt, 9.0, col.gamma_multiply(0.25));
         }
         p.circle_filled(pt, 5.0, col);
-        p.circle_stroke(pt, 5.0, Stroke::new(2.0, theme::CARBON));
+        p.circle_stroke(pt, 5.0, Stroke::new(2.0, theme::CARBON()));
     }
 
     // ligne « maintenant » (seulement aujourd'hui, dans la plage affichée)
     let nm = (now.hour() * 60 + now.minute()) as i64;
     if selected == now.date() && (DAY_START..=DAY_END).contains(&nm) {
         let y = y_of(now);
-        p.line_segment([pos2(left + RAIL_X, y), pos2(right, y)], Stroke::new(1.5, theme::NOW.gamma_multiply(0.85)));
-        p.circle_filled(pos2(left + RAIL_X, y), 4.5, theme::NOW);
+        p.line_segment([pos2(left + RAIL_X, y), pos2(right, y)], Stroke::new(1.5, theme::NOW().gamma_multiply(0.85)));
+        p.circle_filled(pos2(left + RAIL_X, y), 4.5, theme::NOW());
     }
     action
 }
@@ -265,16 +296,16 @@ fn empty(ui: &mut egui::Ui, store: &Store, d: NaiveDate) {
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
         let p = ui.painter();
-        p.circle_filled(r.center(), 32.0, theme::ACCENT.gamma_multiply(0.10));
+        p.circle_filled(r.center(), 32.0, theme::ACCENT().gamma_multiply(0.10));
         // petit soleil : la journée est libre
-        p.circle_stroke(r.center(), 10.0, Stroke::new(2.0, theme::ACCENT));
+        p.circle_stroke(r.center(), 10.0, Stroke::new(2.0, theme::ACCENT()));
         for k in 0..8 {
             let a = k as f32 * std::f32::consts::TAU / 8.0;
             let (s, c) = a.sin_cos();
-            p.line_segment([r.center() + vec2(c, s) * 15.0, r.center() + vec2(c, s) * 20.0], Stroke::new(2.0, theme::ACCENT));
+            p.line_segment([r.center() + vec2(c, s) * 15.0, r.center() + vec2(c, s) * 20.0], Stroke::new(2.0, theme::ACCENT()));
         }
         ui.add_space(10.0);
-        ui.label(egui::RichText::new("Aucun cours").font(bold(22.0)).color(theme::TEXT));
+        ui.label(egui::RichText::new("Aucun cours").font(bold(22.0)).color(theme::TEXT()));
         ui.add_space(2.0);
         let msg = if store.week_age_min(d).is_none() {
             "Semaine pas encore synchronisée — tire vers le bas pour actualiser"
@@ -283,7 +314,7 @@ fn empty(ui: &mut egui::Ui, store: &Store, d: NaiveDate) {
         } else {
             "Journée libre"
         };
-        ui.label(egui::RichText::new(msg).font(regular(14.0)).color(theme::MUTED));
+        ui.label(egui::RichText::new(msg).font(regular(14.0)).color(theme::MUTED()));
     });
 }
 
@@ -309,25 +340,25 @@ fn week_pills(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, today: Naiv
         let r = Rect::from_min_size(pos2(rect.left() + k as f32 * (w + gap), rect.top()), vec2(w, 60.0));
         let resp = ui.interact(r, ui.id().with(("pill", d)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, d == selected, date_longue(d)));
-        let fill = if resp.is_pointer_button_down_on() { theme::PRESS } else { theme::CARD };
+        let fill = if resp.is_pointer_button_down_on() { theme::PRESS() } else { theme::CARD() };
         painter.rect_filled(r, CornerRadius::same(14), fill);
         if resp.clicked() {
             action = Some(Action::Select(d));
         }
     }
-    painter.rect_filled(sel_r, CornerRadius::same(14), theme::ACCENT);
+    painter.rect_filled(sel_r, CornerRadius::same(14), theme::ACCENT());
     for k in 0..n {
         let d = lundi + Duration::days(k as i64);
         let r = Rect::from_min_size(pos2(rect.left() + k as f32 * (w + gap), rect.top()), vec2(w, 60.0));
         // texte noir là où la pastille cyan passe, clair ailleurs
         let on = (1.0 - (sel_x - k as f32).abs()).clamp(0.0, 1.0);
-        let base = if d == today { theme::ACCENT } else { theme::MUTED };
-        let col = motion::lerp_color(base, Color32::BLACK, on);
-        let num = motion::lerp_color(if d == today { theme::ACCENT } else { theme::TEXT }, Color32::BLACK, on);
+        let base = if d == today { theme::ACCENT() } else { theme::MUTED() };
+        let col = motion::lerp_color(base, theme::ON_FILL(), on);
+        let num = motion::lerp_color(if d == today { theme::ACCENT() } else { theme::TEXT() }, theme::ON_FILL(), on);
         painter.text(pos2(r.center().x, r.top() + 8.0), Align2::CENTER_TOP, jour_court(d), mono_bold(10.5), col);
         painter.text(pos2(r.center().x, r.top() + 22.0), Align2::CENTER_TOP, d.day().to_string(), bold(20.0), num);
         if store.has_day(d) {
-            painter.circle_filled(pos2(r.center().x, r.bottom() - 8.0), 2.5, motion::lerp_color(theme::DIM, Color32::BLACK, on));
+            painter.circle_filled(pos2(r.center().x, r.bottom() - 8.0), 2.5, motion::lerp_color(theme::DIM(), theme::ON_FILL(), on));
         }
     }
     action

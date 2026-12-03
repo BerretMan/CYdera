@@ -32,13 +32,13 @@ pub enum DevAction {
 pub fn status_line(s: &Status) -> Option<(String, Color32)> {
     Some(match s {
         Status::Starting | Status::NoPeers => return None,
-        Status::Unavailable(e) => (format!("P2P indisponible · {e}"), theme::WARN),
-        Status::Syncing => ("◌ Synchro appareils…".to_string(), theme::ACCENT),
+        Status::Unavailable(e) => (format!("P2P indisponible · {e}"), theme::WARN()),
+        Status::Syncing => ("◌ Synchro appareils…".to_string(), theme::ACCENT()),
         Status::Synced { name, age } => {
             let when = if age.as_secs() < 90 { "à l'instant".to_string() } else { format!("il y a {} min", age.as_secs() / 60) };
-            (format!("● Synchronisé • {name} · {when}"), theme::OK)
+            (format!("● Synchronisé • {name} · {when}"), theme::OK())
         }
-        Status::Offline { name, .. } => (format!("▲ Hors-ligne • {name}"), theme::WARN),
+        Status::Offline { name, .. } => (format!("▲ Hors-ligne • {name}"), theme::WARN()),
     })
 }
 
@@ -99,9 +99,9 @@ pub fn show(
             let pairing = st.ticket.is_some();
             // Pendant l'affichage du QR : écran dédié, rien d'autre.
             if !pairing {
-                ui.label(RichText::new("ASSOCIÉS").font(bold(11.5)).color(theme::DIM));
+                ui.label(RichText::new("ASSOCIÉS").font(bold(11.5)).color(theme::DIM()));
                 if peers.is_empty() {
-                    ui.label(RichText::new("Aucun appareil associé.").color(theme::MUTED));
+                    ui.label(RichText::new("Aucun appareil associé.").color(theme::MUTED()));
                 }
                 for p in peers {
                     theme::card(ui, Margin::symmetric(12, 10), |ui| {
@@ -110,7 +110,7 @@ pub fn show(
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&p.name).font(bold(15.0)));
                                 let last = p.last_sync_ms.map(ago).unwrap_or_else(|| "jamais".into());
-                                ui.label(RichText::new(format!("dernière synchro : {last}")).font(regular(12.0)).color(theme::DIM));
+                                ui.label(RichText::new(format!("dernière synchro : {last}")).font(regular(12.0)).color(theme::DIM()));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.button("Oublier").clicked() {
@@ -130,15 +130,15 @@ pub fn show(
             if !pairing {
                 ui.add_space(10.0);
                 ui.separator();
-                ui.label(RichText::new("ASSOCIER UN APPAREIL").font(bold(11.5)).color(theme::DIM));
+                ui.label(RichText::new("ASSOCIER UN APPAREIL").font(bold(11.5)).color(theme::DIM()));
             } else {
-                ui.label(RichText::new("SCANNE CE QR CODE AVEC L'AUTRE APPAREIL").font(bold(11.5)).color(theme::DIM));
+                ui.label(RichText::new("SCANNE CE QR CODE AVEC L'AUTRE APPAREIL").font(bold(11.5)).color(theme::DIM()));
             }
 
             // ---- Côté PC : afficher le ticket ----
             match &st.ticket {
                 None => {
-                    ui.label(RichText::new("Affiche un QR code à scanner depuis l'autre appareil.").color(theme::MUTED));
+                    ui.label(RichText::new("Affiche un QR code à scanner depuis l'autre appareil.").color(theme::MUTED()));
                     let w = ui.available_width();
                     if ui
                         .add(egui::Button::new(RichText::new("Associer un appareil").font(bold(14.0))).min_size(egui::vec2(w, 40.0)))
@@ -153,11 +153,11 @@ pub fn show(
                     let size = if mobile { 210.0 } else { 280.0 };
                     ui.vertical_centered(|ui| draw_qr(ui, &text, size));
                     ui.label(
-                        RichText::new(format!("Valable encore {}:{:02}", left / 60, left % 60)).font(theme::mono(11.5)).color(theme::DIM),
+                        RichText::new(format!("Valable encore {}:{:02}", left / 60, left % 60)).font(theme::mono(11.5)).color(theme::DIM()),
                     );
                     // Sur téléphone, le QR (et Annuler) suffisent ; la copie de texte sert surtout depuis un PC.
                     if !mobile {
-                        ui.label(RichText::new("Ou copie ce ticket sur l'autre appareil :").color(theme::MUTED));
+                        ui.label(RichText::new("Ou copie ce ticket sur l'autre appareil :").color(theme::MUTED()));
                         let mut shown = text.as_str();
                         ui.add(egui::TextEdit::multiline(&mut shown).desired_rows(3).desired_width(f32::INFINITY).font(theme::mono(10.5)));
                     }
@@ -176,7 +176,7 @@ pub fn show(
                 // ---- Côté téléphone : coller le ticket ----
                 ui.add_space(10.0);
                 ui.separator();
-                ui.label(RichText::new("J'AI UN TICKET").font(bold(11.5)).color(theme::DIM));
+                ui.label(RichText::new("J'AI UN TICKET").font(bold(11.5)).color(theme::DIM()));
                 // Hauteur bornée (défilement interne) : les boutons restent visibles avec le clavier.
                 egui::ScrollArea::vertical().id_salt("ticket-input").max_height(76.0).show(ui, |ui| {
                     ui.add(
@@ -202,13 +202,13 @@ pub fn show(
                 });
                 if busy && let Some(code) = &st.phone_code {
                     ui.label(
-                        RichText::new("Vérifie que ce code s'affiche aussi sur l'autre appareil, puis confirme-y :").color(theme::MUTED),
+                        RichText::new("Vérifie que ce code s'affiche aussi sur l'autre appareil, puis confirme-y :").color(theme::MUTED()),
                     );
-                    ui.label(RichText::new(code).font(bold(30.0)).color(theme::ACCENT));
+                    ui.label(RichText::new(code).font(bold(30.0)).color(theme::ACCENT()));
                 }
             }
             if let Some((m, ok)) = &st.msg {
-                ui.label(RichText::new(m).color(if *ok { theme::OK } else { theme::NOW }));
+                ui.label(RichText::new(m).color(if *ok { theme::OK() } else { theme::NOW() }));
             }
         });
     });
@@ -226,13 +226,13 @@ pub fn request_dialog(ctx: &egui::Context, req: &PairRequest, send_creds: &mut b
     super::page::show(ctx, egui::Id::new("pair-request"), "Nouvel appareil", win, None, true, |ui| {
         ui.label(RichText::new(format!("« {} » demande à s'associer.", req.name)).font(regular(15.0)));
         ui.add_space(6.0);
-        ui.label(RichText::new("Le même code doit s'afficher sur cet appareil :").color(theme::MUTED));
-        ui.vertical_centered(|ui| ui.label(RichText::new(&req.code).font(bold(34.0)).color(theme::ACCENT)));
+        ui.label(RichText::new("Le même code doit s'afficher sur cet appareil :").color(theme::MUTED()));
+        ui.vertical_centered(|ui| ui.label(RichText::new(&req.code).font(bold(34.0)).color(theme::ACCENT())));
         ui.add_space(6.0);
         if can_send_creds {
             ui.checkbox(send_creds, "Lui envoyer aussi mes identifiants Celcat");
         }
-        ui.label(RichText::new("Refuse si tu ne reconnais pas cet appareil.").font(regular(12.0)).color(theme::DIM));
+        ui.label(RichText::new("Refuse si tu ne reconnais pas cet appareil.").font(regular(12.0)).color(theme::DIM()));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.add(egui::Button::new(RichText::new("Accepter").font(bold(14.0))).min_size(egui::vec2(120.0, 40.0))).clicked() {

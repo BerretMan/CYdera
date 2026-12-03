@@ -14,6 +14,60 @@ impl App {
         self.credit_tex[idx].clone().unwrap()
     }
 
+    /// Export de tout l'historique de révision pour une IA : fichier JSON ou Markdown (PC), ou presse-papiers.
+    fn export_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        use cydera_core::export;
+        let page = ui::page::is_page(ctx);
+        ui.add(
+            egui::Label::new(
+                RichText::new(
+                    "Exporte tout ton historique de chrono (sessions et totaux, sans les notes) dans un format qu'une IA peut lire. \
+                     Sur PC, `cydera --mcp` le propose aussi en direct à un assistant compatible MCP.",
+                )
+                .color(theme::MUTED()),
+            )
+            .wrap(),
+        );
+        ui.add_space(8.0);
+        let today = crate::model::now().date();
+        let mut action: Option<(bool, bool)> = None; // (json, copier)
+        ui.horizontal_wrapped(|ui| {
+            if crate::files::can_save() {
+                if theme::bouton(ui, "Exporter en JSON", theme::Role::Primary, theme::VELVET_BLUE(), page) {
+                    action = Some((true, false));
+                }
+                if theme::bouton(ui, "Exporter en Markdown", theme::Role::Normal, theme::VELVET_BLUE(), page) {
+                    action = Some((false, false));
+                }
+            }
+            if theme::bouton(ui, "Copier en Markdown", theme::Role::Normal, theme::VELVET_BLUE(), page) {
+                action = Some((false, true));
+            }
+            if theme::bouton(ui, "Copier en JSON", theme::Role::Normal, theme::VELVET_BLUE(), page) {
+                action = Some((true, true));
+            }
+        });
+        if let Some((json, copy)) = action {
+            let sessions = self.chrono.sessions_with_live();
+            let text = if json { export::export_json(&sessions, today) } else { export::export_markdown(&sessions, today) };
+            self.export_msg = if copy {
+                ctx.copy_text(text.clone());
+                crate::clipboard::set(&text);
+                Some((format!("Copié ({} caractères).", text.chars().count()), true))
+            } else {
+                let (ext, name) = if json { ("json", "cydera-revisions.json") } else { ("md", "cydera-revisions.md") };
+                crate::files::pick_save(name, ext).map(|p| match std::fs::write(&p, text) {
+                    Ok(()) => (format!("Enregistré : {}", p.display()), true),
+                    Err(e) => (format!("Écriture impossible : {e}"), false),
+                })
+            };
+        }
+        if let Some((m, ok)) = &self.export_msg {
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(RichText::new(m).font(theme::mono(11.5)).color(if *ok { theme::OK() } else { theme::WARN() })).wrap());
+        }
+    }
+
     pub(super) fn about_window(&mut self, ctx: &egui::Context) {
         if !self.show_about {
             return;
@@ -33,28 +87,15 @@ impl App {
             .default_width(420.0_f32.min(ctx.content_rect().width() - 24.0));
         let hauteur = (ctx.content_rect().height() - 110.0).max(200.0);
         let mut contenu = |ui: &mut egui::Ui| {
-            ui.label(RichText::new("CYDERA").font(bold(30.0)).color(theme::ACCENT));
-            ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::DIM));
+            ui.label(RichText::new("CYDERA").font(bold(30.0)).color(theme::ACCENT()));
+            ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(theme::DIM()));
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Emploi du temps CY Tech (Celcat), mails étudiants et chrono de révisions, dans une seule appli de bureau.")
-                    .color(theme::MUTED),
+                    .color(theme::MUTED()),
             );
-            ui.add_space(10.0);
-            maj_action = ui::update::apropos(ui, &self.maj, &mut maj_auto);
-            #[cfg(target_os = "linux")]
-            {
-                ui.add_space(12.0);
-                ui::update::barre_ubuntu(ui, &mut barre, barre_etat);
-            }
             ui.add_space(12.0);
-            theme::section(ui, "CLASSEMENT", theme::VELVET_PINK);
-            theme::card_tint(ui, theme::VELVET_PINK, Margin::symmetric(14, 12), |ui| {
-                ui.set_width(ui.available_width());
-                self.classement.reglages_ui(ui, ctx, &mut self.cfg, &self.chrono);
-            });
-            ui.add_space(12.0);
-            theme::section(ui, "AUTEURS", theme::VELVET_ORCHID);
+            theme::section(ui, "AUTEURS", theme::VELVET_ORCHID());
             for (idx, (nom, role, lien, url)) in [
                 ("Lucas", "Idée, conception et tests", "github.com/BerretMan", "https://github.com/BerretMan"),
                 ("Claude", "Assistant IA d'Anthropic : développement", "claude.ai", "https://claude.ai"),
@@ -65,7 +106,7 @@ impl App {
                 let tex = self.credit_tex(ctx, idx);
                 let resp = theme::card_tint(
                     ui,
-                    if idx == 0 { theme::VELVET_BLUE } else { theme::VELVET_ORANGE },
+                    if idx == 0 { theme::VELVET_BLUE() } else { theme::VELVET_ORANGE() },
                     Margin::symmetric(14, 12),
                     |ui| {
                         ui.set_width(ui.available_width());
@@ -77,11 +118,11 @@ impl App {
                             );
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(nom).font(bold(16.0)).color(if idx == 0 {
-                                    theme::VELVET_BLUE
+                                    theme::VELVET_BLUE()
                                 } else {
-                                    theme::VELVET_ORANGE
+                                    theme::VELVET_ORANGE()
                                 }));
-                                ui.label(RichText::new(role).color(theme::MUTED));
+                                ui.label(RichText::new(role).color(theme::MUTED()));
                                 ui.hyperlink_to(lien, url);
                             });
                         });
@@ -93,9 +134,54 @@ impl App {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 }
             }
+            ui.add_space(10.0);
+            maj_action = ui::update::apropos(ui, &self.maj, &mut maj_auto);
+            #[cfg(target_os = "linux")]
+            {
+                ui.add_space(12.0);
+                ui::update::barre_ubuntu(ui, &mut barre, barre_etat);
+            }
             ui.add_space(12.0);
-            theme::section(ui, "STACK TECHNIQUE", theme::VELVET_PURPLE);
-            theme::card_tint(ui, theme::VELVET_PURPLE, Margin::symmetric(14, 12), |ui| {
+            theme::section(ui, "AFFICHAGE", theme::ACCENT());
+            theme::card_tint(ui, theme::ACCENT(), Margin::symmetric(14, 12), |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Taille du texte").font(bold(13.0)));
+                ui.label(
+                    RichText::new("S'ajoute à la taille de police du système. Ctrl + / Ctrl − fonctionnent aussi sur ordinateur.")
+                        .font(regular(12.0))
+                        .color(theme::MUTED()),
+                );
+                ui.add_space(4.0);
+                const ECHELLES: [f32; 5] = [1.0, 1.15, 1.3, 1.5, 2.0];
+                let mut i = ECHELLES.iter().position(|e| (e - self.cfg.echelle_texte).abs() < 0.02).unwrap_or(0);
+                let avant = i;
+                theme::segments(ui, &mut i, &["100 %", "115 %", "130 %", "150 %", "200 %"], theme::ACCENT());
+                if i != avant {
+                    self.cfg.echelle_texte = ECHELLES[i];
+                    self.cfg.save();
+                }
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("L'apparence (clair / sombre) et le contraste élevé suivent les réglages du système.")
+                        .font(regular(12.0))
+                        .color(theme::MUTED()),
+                );
+            });
+            ui.add_space(12.0);
+            theme::section(ui, "CLASSEMENT", theme::VELVET_PINK());
+            theme::card_tint(ui, theme::VELVET_PINK(), Margin::symmetric(14, 12), |ui| {
+                ui.set_width(ui.available_width());
+                self.classement.reglages_ui(ui, ctx, &mut self.cfg, &self.chrono);
+            });
+            ui.add_space(12.0);
+            theme::section(ui, "DONNÉES", theme::VELVET_BLUE());
+            theme::card_tint(ui, theme::VELVET_BLUE(), Margin::symmetric(14, 12), |ui| {
+                ui.set_width(ui.available_width());
+                self.export_ui(ui, ctx);
+            });
+            ui.add_space(12.0);
+            theme::section(ui, "STACK TECHNIQUE", theme::VELVET_PURPLE());
+            theme::card_tint(ui, theme::VELVET_PURPLE(), Margin::symmetric(14, 12), |ui| {
                 ui.set_width(ui.available_width());
                 let lignes = [
                     ("Langage", "Rust (édition 2024), workspace multi-crates : core, sync, ui, desktop, android"),
@@ -114,8 +200,8 @@ impl App {
                     if i > 0 {
                         ui.add_space(6.0);
                     }
-                    ui.label(RichText::new(k).font(bold(12.5)).color(theme::VELVET_PURPLE));
-                    ui.label(RichText::new(v).font(regular(12.5)).color(theme::MUTED));
+                    ui.label(RichText::new(k).font(bold(12.5)).color(theme::VELVET_PURPLE()));
+                    ui.label(RichText::new(v).font(regular(12.5)).color(theme::MUTED()));
                 }
             });
         };

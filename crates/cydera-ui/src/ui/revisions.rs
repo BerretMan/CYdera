@@ -3,7 +3,7 @@
 use super::theme::{self, bold, regular};
 use super::{capitalize, date_longue};
 use crate::model::now;
-use crate::study::{Chrono, PARTS, SessionKind, fmt_hms, fmt_precise, fmt_short};
+use crate::study::{Chrono, PARTS, SessionKind, fmt_hms, fmt_precise, fmt_short, parse_duration};
 use chrono::NaiveDate;
 use eframe::egui::{self, Align, Color32, Layout, Margin, RichText, Sense, Stroke, vec2};
 
@@ -37,8 +37,13 @@ pub struct RevUi {
     note_base: String,
     /// 0 = aujourd'hui, 1 = hier, 2 = avant-hier (jour visé par le sélecteur de temps).
     pub days_ago: i64,
-    /// Minutes choisies au sélecteur (> 0 ajouter, < 0 retirer), appliquées par « Appliquer ».
-    pub adjust: i64,
+    /// Saisie en cours : `Some(true)` = ajouter, `Some(false)` = retirer (champ ouvert sous la rangée − ▶ +).
+    pub edit: Option<bool>,
+    /// Texte du champ de saisie (« 17 min »), prérempli avec la dernière valeur utilisée.
+    pub adjust_text: String,
+    /// Dernières valeurs appliquées pendant cette session (minutes), sinon relues dans le journal.
+    pub last_add: Option<i64>,
+    pub last_sub: Option<i64>,
     pub new_subject: String,
     pub show_journal: bool,
     /// Matière dont la suppression attend confirmation.
@@ -51,9 +56,9 @@ fn jours_avant(d: NaiveDate) -> i64 {
 
 fn badge_color(days: i64) -> Color32 {
     match days {
-        d if d <= 7 => theme::NOW,
-        d if d <= 21 => theme::EXAM,
-        _ => theme::ACCENT,
+        d if d <= 7 => theme::NOW(),
+        d if d <= 21 => theme::EXAM(),
+        _ => theme::ACCENT(),
     }
 }
 
@@ -64,7 +69,7 @@ pub fn show(ctx: &egui::Context, ch: &mut Chrono, ui_state: &mut RevUi, exams: &
     super::page::show(ctx, egui::Id::new("revisions"), "Révisions", win, Some(open), false, |ui| {
         if let Some(n) = ch.notice.clone() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(n).color(theme::WARN));
+                ui.label(RichText::new(n).color(theme::WARN()));
                 if ui.button("OK").clicked() {
                     ch.notice = None;
                 }
@@ -139,7 +144,7 @@ fn subject_picker(ui: &mut egui::Ui, ch: &mut Chrono, exams: &[ExamRef]) {
 }
 
 fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[ExamRef], max_h: f32) {
-    ui.label(RichText::new("MATIÈRES").font(bold(11.5)).color(theme::DIM));
+    ui.label(RichText::new("MATIÈRES").font(bold(11.5)).color(theme::DIM()));
     ui.add_space(2.0);
     sort_bar(ui, st);
     ui.add_space(4.0);
@@ -151,7 +156,7 @@ fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exa
     let inner = max_h.is_finite();
     egui::ScrollArea::vertical().id_salt("rev_list").auto_shrink([false, !inner]).max_height(max_h).vscroll(inner).show(ui, |ui| {
         if !exams.is_empty() {
-            ui.label(RichText::new("Examens à venir").color(theme::MUTED));
+            ui.label(RichText::new("Examens à venir").color(theme::MUTED()));
             for e in &exams {
                 if let Some(a) = row(ui, ch, &e.subject, Some(e.date), false) {
                     action = Some(a);
@@ -162,7 +167,7 @@ fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exa
         sort_subjects(&mut others, st, |s| s, ch);
         if !others.is_empty() {
             ui.add_space(8.0);
-            ui.label(RichText::new("Autres matières").color(theme::MUTED));
+            ui.label(RichText::new("Autres matières").color(theme::MUTED()));
             for s in others {
                 if let Some(a) = row(ui, ch, &s, None, true) {
                     action = Some(a);
@@ -170,7 +175,7 @@ fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exa
             }
         }
         if exams.is_empty() && ch.known_subjects().is_empty() {
-            ui.label(RichText::new("Aucun examen dans l'emploi du temps : ajoute une matière ci-dessous.").color(theme::MUTED));
+            ui.label(RichText::new("Aucun examen dans l'emploi du temps : ajoute une matière ci-dessous.").color(theme::MUTED()));
         }
     });
 
@@ -184,7 +189,7 @@ fn subject_list(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exa
                 1 => " et sa session".to_string(),
                 n => format!(" et ses {n} sessions"),
             };
-            ui.add(egui::Label::new(RichText::new(format!("Supprimer « {name} »{sessions} ?")).color(theme::WARN)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("Supprimer « {name} »{sessions} ?")).color(theme::WARN())).wrap());
             ui.horizontal(|ui| {
                 if ui.button("Supprimer").clicked() {
                     ch.delete_subject(&name);
@@ -224,13 +229,13 @@ fn row(ui: &mut egui::Ui, ch: &Chrono, subject: &str, exam: Option<NaiveDate>, d
     let mut btn_rect = egui::Rect::NOTHING;
     let mut del_rect = egui::Rect::NOTHING;
     let fill = if running {
-        theme::OK.gamma_multiply(0.14)
+        theme::OK().gamma_multiply(0.14)
     } else if selected {
-        theme::CARD_HOVER
+        theme::CARD_HOVER()
     } else {
-        theme::CARD
+        theme::CARD()
     };
-    let stroke = if selected { Stroke::new(1.5, theme::ACCENT) } else { Stroke::new(1.0, theme::LINE) };
+    let stroke = if selected { Stroke::new(1.5, theme::ACCENT()) } else { Stroke::new(1.0, theme::LINE()) };
 
     let rect = theme::card_ex(ui, fill, stroke, 10, Margin::symmetric(10, 7), |ui| {
         ui.set_width(ui.available_width());
@@ -245,17 +250,17 @@ fn row(ui: &mut egui::Ui, ch: &Chrono, subject: &str, exam: Option<NaiveDate>, d
                 ui.label(
                     RichText::new(format!("auj. {} · total {}", fmt_short(ch.today(subject)), fmt_short(ch.total(Some(subject)))))
                         .font(regular(12.0))
-                        .color(theme::MUTED),
+                        .color(theme::MUTED()),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (icon, col) = if running { ("⏸", theme::OK) } else { ("▶", theme::ACCENT) };
+                let (icon, col) = if running { ("⏸", theme::OK()) } else { ("▶", theme::ACCENT()) };
                 let sz = if super::page::is_page(ui.ctx()) { vec2(48.0, 40.0) } else { vec2(34.0, 30.0) };
                 let b = ui.add(egui::Button::new(RichText::new(icon).color(col).font(bold(15.0))).min_size(sz));
                 btn_rect = b.rect;
                 if deletable {
                     let sz = if super::page::is_page(ui.ctx()) { vec2(40.0, 40.0) } else { vec2(26.0, 30.0) };
-                    let d = ui.add(egui::Button::new(RichText::new("×").color(theme::MUTED).font(bold(13.0))).frame(false).min_size(sz));
+                    let d = ui.add(egui::Button::new(RichText::new("×").color(theme::MUTED()).font(bold(13.0))).frame(false).min_size(sz));
                     del_rect = d.rect;
                 }
             });
@@ -325,7 +330,7 @@ fn notes(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, subject: &str) {
         st.note_buf = stored.clone();
         st.note_base = stored.clone();
     }
-    ui.label(RichText::new("NOTES").font(bold(11.5)).color(theme::DIM));
+    ui.label(RichText::new("NOTES").font(bold(11.5)).color(theme::DIM()));
     ui.add_space(2.0);
     let r = ui.add(
         egui::TextEdit::multiline(&mut st.note_buf)
@@ -355,11 +360,11 @@ fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exam
             if ui.ctx().content_rect().width() < 780.0 { ("avec le bouton ci-dessus", "Touche") } else { ("à gauche", "Clique sur") };
         ui.add(
             egui::Label::new(
-                RichText::new(format!("Choisis une matière {ou}, puis lance le chrono.")).font(regular(16.0)).color(theme::MUTED),
+                RichText::new(format!("Choisis une matière {ou}, puis lance le chrono.")).font(regular(16.0)).color(theme::MUTED()),
             )
             .wrap(),
         );
-        ui.label(RichText::new(format!("{geste} ▶ pour démarrer directement.")).color(theme::DIM));
+        ui.label(RichText::new(format!("{geste} ▶ pour démarrer directement.")).color(theme::DIM()));
         return;
     };
     let running = ch.running();
@@ -383,7 +388,7 @@ fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exam
     });
 
     ui.add_space(6.0);
-    let col = if running { theme::OK } else { theme::TEXT };
+    let col = if running { theme::OK() } else { theme::TEXT() };
     let size = (ui.available_width() / 5.3).clamp(30.0, 64.0);
     theme::tabular_label(ui, &fmt_hms(ch.run_secs()), theme::mono_bold(size), col);
     ui.label(
@@ -391,63 +396,91 @@ fn timer_panel(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, exams: &[Exam
             if running { "Session en cours" } else { "Prêt" }.to_string()
                 + &format!(" · {} aujourd'hui sur {}", fmt_short(ch.today(&subject)), subject),
         )
-        .color(theme::MUTED),
+        .color(theme::MUTED()),
     );
     ui.add_space(8.0);
 
-    let (label, fill) = if running {
-        ("⏸  Pause  (Espace)", theme::WARN.gamma_multiply(0.85))
-    } else {
-        ("▶  Démarrer  (Espace)", theme::OK.gamma_multiply(0.85))
-    };
-    if ui
-        .add_sized(
-            [ui.available_width().min(420.0), 50.0],
-            egui::Button::new(RichText::new(label).font(bold(17.0)).color(Color32::BLACK)).fill(fill),
-        )
-        .clicked()
-    {
-        ch.toggle();
-    }
+    controls(ui, ch, st, running);
 
-    ui.add_space(10.0);
-    time_picker(ui, ch, st);
     ui.add_space(12.0);
     notes(ui, ch, st, &subject);
 }
 
-/// Sélecteur de temps : −10 −5 −1 [valeur] +1 +5 +10, jour visé, puis « Appliquer ».
-fn time_picker(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi) {
-    let page = super::page::is_page(ui.ctx());
-    // 6 boutons + la valeur sur une ligne : sur téléphone, la largeur des boutons suit l'écran.
-    let value_w = 78.0;
-    let gap = ui.spacing().item_spacing.x;
-    let bw = ((ui.available_width() - value_w - 6.0 * gap) / 6.0).clamp(34.0, 52.0);
-    let bsz = if page { vec2(bw, 44.0) } else { vec2(38.0, 28.0) };
-    ui.label(RichText::new("AJOUTER OU RETIRER DU TEMPS").font(bold(11.5)).color(theme::DIM));
-    ui.add_space(2.0);
+/// Rangée « + ▶ − » : ajouter à gauche, démarrer/pause au centre, retirer à droite.
+fn controls(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi, running: bool) {
+    let side = vec2(64.0, 56.0);
+    let big = vec2(120.0, 64.0);
+    let gap = 14.0;
+    let total = side.x * 2.0 + big.x + gap * 2.0;
     ui.horizontal(|ui| {
-        for m in [-10, -5, -1] {
-            let b = egui::Button::new(RichText::new(format!("−{}", -m)).font(theme::mono_bold(14.0)).color(theme::NOW)).min_size(bsz);
-            if ui.add(b).clicked() {
-                st.adjust = (st.adjust + m).clamp(-600, 600);
+        ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+        ui.spacing_mut().item_spacing.x = gap;
+        let sign = |ui: &mut egui::Ui, add: bool, on: bool| {
+            let (txt, col, tip) = if add { ("+", theme::OK(), "Ajouter du temps") } else { ("−", theme::NOW(), "Retirer du temps") };
+            let mut b = egui::Button::new(RichText::new(txt).font(theme::mono_bold(28.0)).color(col)).min_size(side);
+            if on {
+                b = b.fill(col.gamma_multiply(0.25));
             }
-        }
-        let (txt, col) = match st.adjust {
-            0 => ("0 min".to_string(), theme::MUTED),
-            a if a > 0 => (format!("+{a} min"), theme::OK),
-            a => (format!("−{} min", -a), theme::NOW),
+            ui.add(b).on_hover_text(tip).clicked()
         };
-        ui.add_sized([value_w, bsz.y], egui::Label::new(RichText::new(txt).font(theme::mono_bold(16.0)).color(col)));
-        for m in [1, 5, 10] {
-            let b = egui::Button::new(RichText::new(format!("+{m}")).font(theme::mono_bold(14.0)).color(theme::OK)).min_size(bsz);
-            if ui.add(b).clicked() {
-                st.adjust = (st.adjust + m).clamp(-600, 600);
-            }
+        if sign(ui, true, st.edit == Some(true)) {
+            open_edit(ch, st, true);
+        }
+        let (label, fill) = if running { ("⏸", theme::WARN().gamma_multiply(0.85)) } else { ("▶", theme::OK().gamma_multiply(0.85)) };
+        let tip = if running { "Pause (Espace)" } else { "Démarrer (Espace)" };
+        if ui
+            .add(egui::Button::new(RichText::new(label).font(bold(30.0)).color(theme::ON_FILL())).fill(fill).min_size(big))
+            .on_hover_text(tip)
+            .clicked()
+        {
+            ch.toggle();
+        }
+        if sign(ui, false, st.edit == Some(false)) {
+            open_edit(ch, st, false);
         }
     });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    if st.edit.is_some() {
+        ui.add_space(8.0);
+        edit_row(ui, ch, st);
+    }
+}
+
+/// Ouvre (ou ferme, si déjà ouvert dans le même sens) le champ de saisie, prérempli avec la dernière valeur.
+fn open_edit(ch: &Chrono, st: &mut RevUi, add: bool) {
+    if st.edit == Some(add) {
+        st.edit = None;
+        return;
+    }
+    let last = if add { st.last_add } else { st.last_sub }.or_else(|| ch.last_manual_minutes(add)).unwrap_or(10);
+    st.adjust_text = format!("{last} min");
+    st.edit = Some(add);
+}
+
+/// Champ « 17 min » modifiable, jour visé et validation.
+fn edit_row(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi) {
+    let Some(add) = st.edit else { return };
+    let page = super::page::is_page(ui.ctx());
+    let h = if page { 44.0 } else { 30.0 };
+    let value = parse_duration(&st.adjust_text);
+    let col = if add { theme::OK() } else { theme::NOW() };
+    let mut submit = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(if add { "Ajouter" } else { "Retirer" }).font(bold(14.0)).color(col));
+        let r = ui.add_sized(
+            [110.0, h],
+            egui::TextEdit::singleline(&mut st.adjust_text).hint_text("17 min").font(theme::mono_bold(16.0)).vertical_align(Align::Center),
+        );
+        if r.gained_focus() {
+            // Un tap sélectionne tout : on remplace la valeur d'un coup.
+            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                let n = st.adjust_text.chars().count();
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(n))));
+                state.store(ui.ctx(), r.id);
+            }
+        }
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            submit = true;
+        }
         egui::ComboBox::from_id_salt("rev_days")
             .selected_text(["aujourd'hui", "hier", "avant-hier"][st.days_ago as usize % 3])
             .width(if page { 140.0 } else { 110.0 })
@@ -456,22 +489,27 @@ fn time_picker(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi) {
                 ui.selectable_value(&mut st.days_ago, 1, "hier");
                 ui.selectable_value(&mut st.days_ago, 2, "avant-hier");
             });
-        let label = match st.adjust {
-            a if a > 0 => "Ajouter",
-            a if a < 0 => "Retirer",
-            _ => "Appliquer",
-        };
-        let b = egui::Button::new(RichText::new(label).font(bold(14.0))).min_size(vec2(if page { 120.0 } else { 96.0 }, bsz.y));
-        if ui.add_enabled(st.adjust != 0, b).clicked() {
-            ch.adjust_minutes(st.adjust, st.days_ago);
-            st.adjust = 0;
+        let b = egui::Button::new(RichText::new("Valider").font(bold(14.0))).min_size(vec2(if page { 110.0 } else { 90.0 }, h));
+        if ui.add_enabled(value.is_some(), b).clicked() {
+            submit = true;
         }
-        if st.adjust != 0
-            && ui.add(egui::Button::new(RichText::new("×").color(theme::MUTED)).frame(false).min_size(vec2(28.0, bsz.y))).clicked()
-        {
-            st.adjust = 0;
+        if ui.add(egui::Button::new(RichText::new("×").color(theme::MUTED())).frame(false).min_size(vec2(28.0, h))).clicked() {
+            st.edit = None;
         }
     });
+    if value.is_none() && !st.adjust_text.trim().is_empty() {
+        ui.label(RichText::new("Durée non reconnue : essaie « 17 », « 45 min » ou « 1h30 ».").color(theme::WARN()));
+    }
+    if submit && let Some(m) = value {
+        if add {
+            ch.add_minutes(m, st.days_ago);
+            st.last_add = Some(m);
+        } else {
+            ch.subtract_minutes(m, st.days_ago);
+            st.last_sub = Some(m);
+        }
+        st.edit = None;
+    }
 }
 
 // ---------------------------------------------------------------- journal
@@ -486,7 +524,7 @@ fn journal(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi) {
     }
     if ch.undo.is_some() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Session supprimée.").color(theme::MUTED));
+            ui.label(RichText::new("Session supprimée.").color(theme::MUTED()));
             if ui.button("Annuler").clicked() {
                 ch.undo_delete();
             }
@@ -502,13 +540,13 @@ fn journal(ui: &mut egui::Ui, ch: &mut Chrono, st: &mut RevUi) {
         }
         ui.horizontal(|ui| {
             let (txt, col) = match s.kind {
-                SessionKind::Adjust => (format!("−{}", fmt_precise(-s.secs)), theme::NOW),
-                SessionKind::Manual => (format!("+{} (ajouté)", fmt_precise(s.secs)), theme::WARN),
-                SessionKind::Work => (fmt_precise(s.secs), theme::OK),
+                SessionKind::Adjust => (format!("−{}", fmt_precise(-s.secs)), theme::NOW()),
+                SessionKind::Manual => (format!("+{} (ajouté)", fmt_precise(s.secs)), theme::WARN()),
+                SessionKind::Work => (fmt_precise(s.secs), theme::OK()),
             };
             ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(txt).color(col)));
             ui.label(RichText::new(format!("{} · {}", s.subject, s.part)));
-            ui.label(RichText::new(s.start.format("%H:%M").to_string()).font(regular(12.0)).color(theme::DIM));
+            ui.label(RichText::new(s.start.format("%H:%M").to_string()).font(regular(12.0)).color(theme::DIM()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button("🗑").on_hover_text("Supprimer").clicked() {
                     del = Some(s.id.clone());

@@ -15,11 +15,34 @@ const DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'cydera']);
 const STATE = GLib.build_filenamev([DIR, 'widget.json']);
 const CMDS = GLib.build_filenamev([DIR, 'widget-cmd']);
 const MAX_SUBJECT = 22;
+const MAX_FILE = 256 * 1024;
+const MAX_ITEMS = 60;
 
+const str = v => (typeof v === 'string' ? v : '');
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const strList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.length > 0).slice(0, MAX_ITEMS) : []);
+
+// Lit widget.json et ne renvoie qu'un objet aux types garantis : une extension qui plante dans
+// GNOME Shell peut emporter la session, donc rien venant du disque n'est jugé fiable.
 function readState() {
     try {
-        const [ok, bytes] = GLib.file_get_contents(STATE);
-        return ok ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+        const file = Gio.File.new_for_path(STATE);
+        const size = file.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null).get_size();
+        if (size <= 0 || size > MAX_FILE) return null;
+        const [ok, bytes] = file.load_contents(null);
+        if (!ok) return null;
+        const raw = JSON.parse(new TextDecoder().decode(bytes));
+        if (raw === null || typeof raw !== 'object') return null;
+        return {
+            subject: str(raw.subject),
+            part: str(raw.part),
+            running: raw.running === true,
+            start_ms: num(raw.start_ms),
+            today_secs: num(raw.today_secs),
+            day: str(raw.day),
+            subjects: strList(raw.subjects),
+            parts: strList(raw.parts),
+        };
     } catch (_e) {
         return null;
     }
@@ -30,11 +53,12 @@ function pendingCmds() {
     const out = [];
     try {
         const en = Gio.File.new_for_path(CMDS).enumerate_children('standard::name', 0, null);
-        let info;
-        while ((info = en.next_file(null)) !== null) {
+        let info, n = 0;
+        while (n++ < 500 && (info = en.next_file(null)) !== null) {
             const m = info.get_name().match(/^(\d+)-[^.]*\.(start|pause|select|part)$/);
             if (m) out.push([parseInt(m[1]), m[2]]);
         }
+        en.close(null);
     } catch (_e) { /* dossier absent : rien en attente */ }
     return out.sort((a, b) => a[0] - b[0]);
 }
@@ -54,6 +78,9 @@ const hms = s => {
 export default class CyderaChrono extends Extension {
     enable() {
         this._menuKey = null;
+        this._destroyed = false;
+        // Reste d'une activation précédente (rechargement, crash) : on repart d'une place nette.
+        this._teardown();
         this._button = new PanelMenu.Button(0.0, 'CyderaChrono', false);
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
         this._icon = new St.Label({text: '⏱', y_align: Clutter.ActorAlign.CENTER});
@@ -62,12 +89,34 @@ export default class CyderaChrono extends Extension {
         box.add_child(this._label);
         this._button.add_child(box);
         // le clic ouvre le menu tout seul (PanelMenu.Button) : ne pas le rebasculer ici
-        Main.panel.addToStatusArea(this.uuid, this._button, 0, 'right');
-        this._update();
+        try {
+            Main.panel.addToStatusArea(this.uuid, this._button, 0, 'right');
+        } catch (e) {
+            console.error(`cydera-chrono : ajout à la barre impossible (${e.message})`);
+            this._teardown();
+            return;
+        }
+        this._safeUpdate();
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-            this._update();
+            if (this._destroyed) {
+                this._timer = null;
+                return GLib.SOURCE_REMOVE;
+            }
+            this._safeUpdate();
             return GLib.SOURCE_CONTINUE;
         });
+    }
+
+    // Jamais d'exception hors de l'extension : on journalise une fois et on masque le bouton.
+    _safeUpdate() {
+        try {
+            this._update();
+            this._failed = false;
+        } catch (e) {
+            if (!this._failed) console.error(`cydera-chrono : ${e.message}`);
+            this._failed = true;
+            if (this._button) this._button.visible = false;
+        }
     }
 
     // État affiché : widget.json + appuis en attente, comme le widget Android.
@@ -78,6 +127,7 @@ export default class CyderaChrono extends Extension {
         for (const [ms, cmd] of pendingCmds()) {
             if (cmd === 'select' || cmd === 'part') continue;
             if (!st.subject) break;
+            if (!Number.isFinite(ms)) continue;
             if (cmd === 'start' && !st.running) {
                 st.running = true;
                 st.start_ms = ms;
@@ -91,6 +141,7 @@ export default class CyderaChrono extends Extension {
     }
 
     _update() {
+        if (this._destroyed || !this._button) return;
         const st = this._state();
         this._button.visible = st !== null;
         if (!st) return;
@@ -118,6 +169,7 @@ export default class CyderaChrono extends Extension {
         const menu = this._button.menu;
         const subjects = st?.subjects ?? [];
         const parts = st?.parts ?? [];
+        if (!menu) return;
         const key = JSON.stringify([subjects, parts, st?.subject ?? '', st?.part ?? '', st?.running ?? false]);
         if (key !== this._menuKey && !menu.isOpen) {
             this._menuKey = key;
@@ -153,12 +205,16 @@ export default class CyderaChrono extends Extension {
 
     // Dépose une commande « select » (matière) ou « part » (partie) dont le contenu est `value`.
     _write(kind, value) {
-        GLib.mkdir_with_parents(CMDS, 0o755);
-        const name = `${Date.now()}-${GLib.random_int_range(0, 1000000)}`;
-        const tmp = GLib.build_filenamev([CMDS, `${name}.tmp`]);
-        GLib.file_set_contents(tmp, value);
-        Gio.File.new_for_path(tmp).move(Gio.File.new_for_path(GLib.build_filenamev([CMDS, `${name}.${kind}`])),
-            Gio.FileCopyFlags.OVERWRITE, null, null);
+        try {
+            GLib.mkdir_with_parents(CMDS, 0o755);
+            const name = `${Date.now()}-${GLib.random_int_range(0, 1000000)}`;
+            const tmp = GLib.build_filenamev([CMDS, `${name}.tmp`]);
+            GLib.file_set_contents(tmp, String(value));
+            Gio.File.new_for_path(tmp).move(Gio.File.new_for_path(GLib.build_filenamev([CMDS, `${name}.${kind}`])),
+                Gio.FileCopyFlags.OVERWRITE, null, null);
+        } catch (e) {
+            console.error(`cydera-chrono : commande non écrite (${e.message})`);
+        }
     }
 
     _toggle() {
@@ -167,16 +223,9 @@ export default class CyderaChrono extends Extension {
             this._openApp();
             return;
         }
-        GLib.mkdir_with_parents(CMDS, 0o755);
-        const ms = Date.now();
-        const name = `${ms}-${GLib.random_int_range(0, 1000000)}`;
-        const cmd = st.running ? 'pause' : 'start';
-        const tmp = GLib.build_filenamev([CMDS, `${name}.tmp`]);
         // fichier temporaire puis renommage : l'appli ne lit jamais une commande à moitié écrite
-        GLib.file_set_contents(tmp, '');
-        Gio.File.new_for_path(tmp).move(Gio.File.new_for_path(GLib.build_filenamev([CMDS, `${name}.${cmd}`])),
-            Gio.FileCopyFlags.OVERWRITE, null, null);
-        this._update();
+        this._write(st.running ? 'pause' : 'start', '');
+        this._safeUpdate();
     }
 
     _openApp() {
@@ -187,14 +236,22 @@ export default class CyderaChrono extends Extension {
         }
     }
 
-    disable() {
+    _teardown() {
         if (this._timer) {
             GLib.source_remove(this._timer);
             this._timer = null;
         }
-        this._button?.destroy();
+        try {
+            this._button?.destroy();
+        } catch (_e) { /* déjà détruit avec le panneau */ }
         this._button = null;
         this._icon = null;
         this._label = null;
+        this._menuKey = null;
+    }
+
+    disable() {
+        this._destroyed = true;
+        this._teardown();
     }
 }

@@ -52,9 +52,9 @@ pub fn lcd_clock(ui: &mut egui::Ui, now: NaiveDateTime, size: f32) {
     for (i, (ghost, real)) in "88:88".chars().zip(text.chars()).enumerate() {
         let pos = pos2(rect.left() + cw * i as f32 + cw / 2.0, rect.center().y);
         let colon = i == 2;
-        let ghost_col = Color32::from_rgba_unmultiplied(255, 255, 255, if colon { 0 } else { 14 });
+        let ghost_col = theme::TEXT().gamma_multiply(if colon { 0.0 } else { 0.055 });
         p.text(pos, Align2::CENTER_CENTER, ghost, font.clone(), ghost_col);
-        let col = if colon { theme::TEXT.gamma_multiply(a) } else { theme::TEXT };
+        let col = if colon { theme::TEXT().gamma_multiply(a) } else { theme::TEXT() };
         p.text(pos, Align2::CENTER_CENTER, real, font.clone(), col);
     }
 }
@@ -67,18 +67,18 @@ pub fn seg_bar(ui: &mut egui::Ui, width: f32, frac: f32, color: Color32) {
     let on = (frac * n as f32).round() as usize;
     for i in 0..n {
         let r = Rect::from_min_size(pos2(rect.left() + seg * i as f32, rect.top()), vec2((seg - 2.0).max(1.0), rect.height()));
-        ui.painter().rect_filled(r, CornerRadius::ZERO, if i < on { color } else { theme::LINE });
+        ui.painter().rect_filled(r, CornerRadius::ZERO, if i < on { color } else { theme::LINE() });
     }
 }
 
 /// Deux lignes « JOUR ▮▮▮▯▯ 62% » / « SEM ▮▮▯▯▯ 31% ».
 pub fn bars(ui: &mut egui::Ui, store: &Store, now: NaiveDateTime, width: f32) {
-    for (label, f, col) in [("JOUR", day_progress(store, now), theme::ACCENT), ("SEM ", week_progress(now), theme::CM)] {
+    for (label, f, col) in [("JOUR", day_progress(store, now), theme::ACCENT()), ("SEM ", week_progress(now), theme::CM())] {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            theme::mono_label(ui, label, 10.5, theme::DIM);
+            theme::mono_label(ui, label, 10.5, theme::DIM());
             seg_bar(ui, (width - 80.0).max(40.0), f, col);
-            theme::mono_label(ui, format!("{:>3.0}%", f * 100.0), 10.5, theme::MUTED);
+            theme::mono_label(ui, format!("{:>3.0}%", f * 100.0), 10.5, theme::MUTED());
         });
     }
 }
@@ -93,22 +93,22 @@ pub fn date_short(now: NaiveDateTime) -> String {
 /// Barre d'en-tête d'un module de télémétrie.
 pub fn module_header(ui: &mut egui::Ui, left: &str, right: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-    ui.painter().rect_filled(r, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, theme::LINE_FAINT);
-    ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, theme::LINE));
+    ui.painter().rect_filled(r, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, theme::LINE_FAINT());
+    ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, theme::LINE()));
     // petit voyant plein devant le nom du module, comme une LED de façade
     ui.painter().rect_filled(
         Rect::from_center_size(pos2(r.left() + 10.0, r.center().y), vec2(5.0, 5.0)),
         CornerRadius::ZERO,
-        theme::ACCENT,
+        theme::ACCENT(),
     );
-    ui.painter().text(pos2(r.left() + 20.0, r.center().y), Align2::LEFT_CENTER, left, mono_bold(10.5), theme::ACCENT);
-    ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, right, mono(10.5), theme::DIM);
+    ui.painter().text(pos2(r.left() + 20.0, r.center().y), Align2::LEFT_CENTER, left, mono_bold(10.5), theme::ACCENT());
+    ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, right, mono(10.5), theme::DIM());
 }
 
 /// Carte de télémétrie verticale (panneau latéral).
 pub fn card(ui: &mut egui::Ui, store: &Store, now: NaiveDateTime) {
     let (label, value, next) = countdown(store, now);
-    let inner = theme::card_ex(ui, theme::CARD, Stroke::new(1.0, theme::LINE), 3, egui::Margin::ZERO, |ui| {
+    let inner = theme::card_ex(ui, theme::CARD(), Stroke::new(1.0, theme::LINE()), 3, egui::Margin::ZERO, |ui| {
         ui.set_width(ui.available_width());
         module_header(ui, "SYS://TÉLÉMÉTRIE", &date_short(now));
         egui::Frame::new().inner_margin(egui::Margin::same(14)).show(ui, |ui| {
@@ -117,17 +117,18 @@ pub fn card(ui: &mut egui::Ui, store: &Store, now: NaiveDateTime) {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                theme::mono_label(ui, label, 11.0, theme::DIM);
-                ui.label(egui::RichText::new(&value).font(mono_bold(19.0)).color(theme::ACCENT));
+                theme::mono_label(ui, label, 11.0, theme::DIM());
+                ui.label(egui::RichText::new(&value).font(mono_bold(19.0)).color(theme::ACCENT()));
             });
             if let Some(c) = next {
                 ui.add(
-                    egui::Label::new(egui::RichText::new(c.matiere.to_uppercase()).font(theme::bold(11.5)).color(theme::MUTED)).truncate(),
+                    egui::Label::new(egui::RichText::new(c.matiere.to_uppercase()).font(theme::bold(11.5)).color(theme::MUTED()))
+                        .truncate(),
                 );
             }
             ui.add_space(8.0);
             bars(ui, store, now, ui.available_width());
         });
     });
-    theme::corner_ticks(ui.painter(), inner.response.rect, theme::ACCENT.gamma_multiply(0.7));
+    theme::corner_ticks(ui.painter(), inner.response.rect, theme::ACCENT().gamma_multiply(0.7));
 }

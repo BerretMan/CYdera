@@ -33,15 +33,15 @@ fn time_range(c: &Cours) -> String {
 
 /// Fond teinté de la couleur du type (plus discret si le cours est passé).
 pub fn card_fill(kind: Kind, past: bool) -> Color32 {
-    motion::lerp_color(theme::CARD, theme::kind_color(kind), if past { 0.04 } else { 0.09 })
+    motion::lerp_color(theme::CARD(), theme::kind_color(kind), if past { 0.04 } else { 0.09 })
 }
 
 /// Pastille de type arrondie (« TD », « CM »…) : fond de la couleur du type, jaune pour les indispos.
 fn tag_colors(kind: Kind, past: bool) -> (Color32, Color32) {
     if kind == Kind::Indispo {
-        (theme::WARN, Color32::BLACK)
+        (theme::WARN(), theme::ON_FILL())
     } else {
-        (alpha(theme::kind_color(kind), if past { 60 } else { 90 }), fade(theme::TEXT, past))
+        (alpha(theme::kind_color(kind), if past { 60 } else { 90 }), fade(theme::TEXT(), past))
     }
 }
 
@@ -58,14 +58,14 @@ fn tag_pill(p: &egui::Painter, min: egui::Pos2, text: String, kind: Kind, past: 
 pub fn room_tag(p: &egui::Painter, anchor: egui::Pos2, align: Align2, text: &str, font: egui::FontId, color: Color32) -> Rect {
     let g = p.layout_no_wrap(text.to_string(), font, color);
     let r = align.anchor_size(anchor, vec2(g.size().x + 12.0, (g.size().y + 6.0).max(20.0)));
-    p.rect_filled(r, CornerRadius::same(6), theme::CARBON);
-    p.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
+    p.rect_filled(r, CornerRadius::same(6), theme::CARBON());
+    p.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, theme::LINE()), StrokeKind::Inside);
     p.galley(r.center() - g.size() / 2.0, g, color);
     r
 }
 
 fn room_tag_width(p: &egui::Painter, text: &str, font: egui::FontId) -> f32 {
-    p.layout_no_wrap(text.to_string(), font, theme::TEXT).size().x + 12.0
+    p.layout_no_wrap(text.to_string(), font, theme::TEXT()).size().x + 12.0
 }
 
 /// Infobulle au même style que l'UI.
@@ -73,15 +73,15 @@ pub fn course_tooltip(ui: &mut egui::Ui, c: &Cours) {
     ui.set_max_width(300.0);
     ui.horizontal(|ui| {
         pill(ui, &theme::kind_tag(c), theme::kind_color(c.kind));
-        theme::mono_label(ui, time_range(c), 12.5, theme::TEXT);
-        theme::mono_label(ui, fmt_duration(c.minutes()), 11.5, theme::DIM);
+        theme::mono_label(ui, time_range(c), 12.5, theme::TEXT());
+        theme::mono_label(ui, fmt_duration(c.minutes()), 11.5, theme::DIM());
     });
     ui.add(egui::Label::new(egui::RichText::new(c.matiere.to_uppercase()).font(bold(14.5))).wrap());
     if !c.prof.is_empty() {
-        ui.label(egui::RichText::new(capitalize_words(&c.prof)).color(theme::MUTED));
+        ui.label(egui::RichText::new(capitalize_words(&c.prof)).color(theme::MUTED()));
     }
     if !c.salle.is_empty() {
-        ui.add(egui::Label::new(egui::RichText::new(&c.salle).font(mono(11.5)).color(theme::TEXT)).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(&c.salle).font(mono(11.5)).color(theme::TEXT())).wrap());
     }
 }
 
@@ -171,21 +171,21 @@ pub fn course_card(ui: &mut egui::Ui, rect: Rect, c: &Cours, now: NaiveDateTime,
     let narrow = w < 220.0;
     let rad = CornerRadius::same(if micro || tiny { 8 } else { 12 });
 
-    let fill = motion::lerp_color(motion::lerp_color(card_fill(c.kind, past), theme::CARD_HOVER, hover), theme::PRESS, press);
+    let fill = motion::lerp_color(motion::lerp_color(card_fill(c.kind, past), theme::CARD_HOVER(), hover), theme::PRESS(), press);
     painter.rect_filled(rect, rad, fill);
     if ind {
-        theme::hatch(&painter.with_clip_rect(rect.shrink(3.0)), rect, 8.0, Stroke::new(1.0, alpha(theme::WARN, 26)));
+        theme::hatch(&painter.with_clip_rect(rect.shrink(3.0)), rect, 8.0, Stroke::new(1.0, alpha(theme::WARN(), 26)));
     }
     let stroke = if live {
         Stroke::new(1.5, kc)
     } else if ind {
-        Stroke::new(1.0, alpha(theme::WARN, 150))
+        Stroke::new(1.0, alpha(theme::WARN(), 150))
     } else {
-        Stroke::new(1.0, motion::lerp_color(theme::LINE, kc, hover.max(press) * 0.6))
+        Stroke::new(1.0, motion::lerp_color(theme::LINE(), kc, hover.max(press) * 0.6))
     };
     painter.rect_stroke(rect, rad, stroke, StrokeKind::Inside);
     if resp.has_focus() {
-        painter.rect_stroke(rect.expand(1.5), rad, Stroke::new(2.0, theme::ACCENT), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(1.5), rad, Stroke::new(2.0, theme::ACCENT()), StrokeKind::Outside);
     }
     // barre d'accent à gauche
     let bar_x = rect.left() + if tiny { 5.0 } else { 7.0 };
@@ -197,8 +197,8 @@ pub fn course_card(ui: &mut egui::Ui, rect: Rect, c: &Cours, now: NaiveDateTime,
     let x0 = rect.left() + if tiny { 13.0 } else { 18.0 };
     let x1 = rect.right() - if tiny { 5.0 } else { 10.0 };
     let tw = (x1 - x0).max(1.0);
-    let txt = fade(theme::TEXT, past);
-    let muted = fade(theme::MUTED, past);
+    let txt = fade(theme::TEXT(), past);
+    let muted = fade(theme::MUTED(), past);
     let tag_font = mono_bold(if tiny { 9.5 } else { 10.5 });
     let tag = theme::kind_tag(c);
 
@@ -233,7 +233,7 @@ pub fn course_card(ui: &mut egui::Ui, rect: Rect, c: &Cours, now: NaiveDateTime,
             p.galley(pos2(x0, rect.bottom() - 4.0 - g.size().y), g, muted);
         }
         if live {
-            p.circle_filled(pos2(x1 - 3.0, rect.top() + 6.0), 3.0, theme::OK);
+            p.circle_filled(pos2(x1 - 3.0, rect.top() + 6.0), 3.0, theme::OK());
         }
         return resp.on_hover_ui(|ui| course_tooltip(ui, c));
     }
@@ -243,11 +243,11 @@ pub fn course_card(ui: &mut egui::Ui, rect: Rect, c: &Cours, now: NaiveDateTime,
     let top = rect.top() + if tight { 6.0 } else { 9.0 };
     let pill = tag_pill(&p, pos2(x0, top), tag, c.kind, past, tag_font);
     if live {
-        let g = p.layout_no_wrap(if narrow { "●".into() } else { "● EN COURS".into() }, mono_bold(10.5), theme::OK);
-        p.galley(pos2(pill.right() + 7.0, pill.center().y - g.size().y / 2.0), g, theme::OK);
+        let g = p.layout_no_wrap(if narrow { "●".into() } else { "● EN COURS".into() }, mono_bold(10.5), theme::OK());
+        p.galley(pos2(pill.right() + 7.0, pill.center().y - g.size().y / 2.0), g, theme::OK());
     } else if !narrow {
-        let g = p.layout_no_wrap(fmt_duration(c.minutes()), regular(12.0), theme::DIM);
-        p.galley(pos2(pill.right() + 7.0, pill.center().y - g.size().y / 2.0), g, theme::DIM);
+        let g = p.layout_no_wrap(fmt_duration(c.minutes()), regular(12.0), theme::DIM());
+        p.galley(pos2(pill.right() + 7.0, pill.center().y - g.size().y / 2.0), g, theme::DIM());
     }
     let room = c.salle_courte.as_str();
     let room_font = mono_bold(if tiny { 10.5 } else { 12.0 });
@@ -301,9 +301,24 @@ pub fn course_card(ui: &mut egui::Ui, rect: Rect, c: &Cours, now: NaiveDateTime,
     if live {
         let t = ((now - c.start).num_seconds() as f32 / (c.end - c.start).num_seconds().max(1) as f32).clamp(0.0, 1.0);
         let b = Rect::from_min_max(pos2(x0, rect.bottom() - 10.0), pos2(x1, rect.bottom() - 7.0));
-        p.rect_filled(b, CornerRadius::same(2), theme::LINE);
+        p.rect_filled(b, CornerRadius::same(2), theme::LINE());
         p.rect_filled(Rect::from_min_max(b.min, pos2(b.left() + b.width() * t, b.bottom())), CornerRadius::same(2), kc);
     }
+    // Clic droit (appui long sur téléphone) : copier plutôt que de devoir retaper.
+    resp.context_menu(|ui| {
+        if ui.button("Copier la matière").clicked() {
+            ui.ctx().copy_text(c.matiere.clone());
+            ui.close();
+        }
+        if !c.salle.is_empty() && ui.button("Copier la salle").clicked() {
+            ui.ctx().copy_text(if c.salle_courte.is_empty() { c.salle.clone() } else { c.salle_courte.clone() });
+            ui.close();
+        }
+        if !c.prof.is_empty() && ui.button("Copier l'enseignant").clicked() {
+            ui.ctx().copy_text(capitalize_words(&c.prof));
+            ui.close();
+        }
+    });
     resp.on_hover_ui(|ui| course_tooltip(ui, c))
 }
 
@@ -331,9 +346,9 @@ pub fn lunch_pill(ui: &mut egui::Ui, r: Rect, gap_min: i64, id: egui::Id) -> boo
     let (hv, pr) = motion::press(ui.ctx(), id, resp.hovered(), resp.is_pointer_button_down_on());
     let p = ui.painter().with_clip_rect(r.expand(1.0));
     let rad = CornerRadius::same((r.height() / 2.0).min(18.0) as u8);
-    let fill = motion::lerp_color(motion::lerp_color(theme::ACCENT.gamma_multiply(0.10), theme::CARD_HOVER, hv), theme::PRESS, pr);
+    let fill = motion::lerp_color(motion::lerp_color(theme::ACCENT().gamma_multiply(0.10), theme::CARD_HOVER(), hv), theme::PRESS(), pr);
     p.rect_filled(r, rad, fill);
-    p.rect_stroke(r, rad, Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
+    p.rect_stroke(r, rad, Stroke::new(1.0, theme::ACCENT().gamma_multiply(0.6)), StrokeKind::Inside);
     let small = r.height() < 26.0;
     let font = mono_bold(if small { 10.5 } else { 12.0 });
     if r.width() >= 280.0 {
@@ -342,9 +357,9 @@ pub fn lunch_pill(ui: &mut egui::Ui, r: Rect, gap_min: i64, id: egui::Id) -> boo
             Align2::LEFT_CENTER,
             format!("Pause déj · {dur}"),
             regular(if small { 12.0 } else { 13.0 }),
-            theme::MUTED,
+            theme::MUTED(),
         );
-        p.text(pos2(r.right() - 16.0, r.center().y), Align2::RIGHT_CENTER, "MENU RESTO U →", font, theme::ACCENT);
+        p.text(pos2(r.right() - 16.0, r.center().y), Align2::RIGHT_CENTER, "MENU RESTO U →", font, theme::ACCENT());
     } else {
         let label = if r.width() >= 150.0 {
             "MENU RESTO U →"
@@ -353,7 +368,7 @@ pub fn lunch_pill(ui: &mut egui::Ui, r: Rect, gap_min: i64, id: egui::Id) -> boo
         } else {
             "RESTO"
         };
-        p.text(r.center(), Align2::CENTER_CENTER, label, font, theme::ACCENT);
+        p.text(r.center(), Align2::CENTER_CENTER, label, font, theme::ACCENT());
     }
     resp.on_hover_text(format!("Menus et horaires des restos U · pause de {dur}")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
@@ -365,9 +380,9 @@ pub fn resto_pill(ui: &mut egui::Ui, r: Rect, id: egui::Id) -> bool {
     let (hv, pr) = motion::press(ui.ctx(), id, resp.hovered(), resp.is_pointer_button_down_on());
     let p = ui.painter().with_clip_rect(r.expand(1.0));
     let rad = CornerRadius::same((r.height() / 2.0).min(18.0) as u8);
-    let fill = motion::lerp_color(motion::lerp_color(theme::ACCENT.gamma_multiply(0.10), theme::CARD_HOVER, hv), theme::PRESS, pr);
+    let fill = motion::lerp_color(motion::lerp_color(theme::ACCENT().gamma_multiply(0.10), theme::CARD_HOVER(), hv), theme::PRESS(), pr);
     p.rect_filled(r, rad, fill);
-    p.rect_stroke(r, rad, Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)), StrokeKind::Inside);
+    p.rect_stroke(r, rad, Stroke::new(1.0, theme::ACCENT().gamma_multiply(0.6)), StrokeKind::Inside);
     let label = if r.width() >= 110.0 {
         "MENU RESTO U →"
     } else if r.width() >= 70.0 {
@@ -375,15 +390,15 @@ pub fn resto_pill(ui: &mut egui::Ui, r: Rect, id: egui::Id) -> bool {
     } else {
         "RESTO"
     };
-    p.text(r.center(), Align2::CENTER_CENTER, label, mono_bold(10.5), theme::ACCENT);
+    p.text(r.center(), Align2::CENTER_CENTER, label, mono_bold(10.5), theme::ACCENT());
     resp.on_hover_text("Menus et horaires des restos U").on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Pastille arrondie (« TD », « CM 4 »…) teintée de `color`, comme sur les cartes.
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let g = ui.painter().layout_no_wrap(text.to_uppercase(), mono_bold(10.5), theme::TEXT);
+    let g = ui.painter().layout_no_wrap(text.to_uppercase(), mono_bold(10.5), theme::TEXT());
     let size = g.size() + vec2(10.0, 4.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(6), alpha(color, 90));
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, theme::TEXT);
+    ui.painter().galley(rect.center() - g.size() / 2.0, g, theme::TEXT());
 }

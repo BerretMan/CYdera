@@ -25,6 +25,8 @@ export interface D1Like {
 
 const MAX_DAY = 16 * 3600;
 const KEEP_DAYS = 190; // un semestre + marge
+/** Un signal de présence reste valable 15 min (le client le renouvelle toutes les 10 min tant que le chrono tourne). */
+const PRESENCE_TTL = 15 * 60_000;
 const EMAIL_RE = /^[a-z0-9][a-z0-9._-]{0,63}@(etu\.)?cyu\.fr$/;
 
 const json = (body: unknown, status = 200) =>
@@ -108,7 +110,24 @@ const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2
 interface Account {
   id: string; prenom: string; nom: string; display: string; verified: number; participe: number; is_public: number;
   show_total: number; show_subjects: number; show_hours: number; show_streak: number; streak: number | null;
+  studying_subject: string | null; studying_at: number | null; github: string | null;
 }
+
+/** Matière abrégée envoyée par le client : sans caractères de contrôle, 12 caractères max ; vide = absente. */
+export function cleanSubject(v: unknown): string | null {
+  const s = String(v ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 12);
+  return s || null;
+}
+
+/** Nom GitHub choisi pour la photo : 1 à 39 caractères alphanumériques ou tirets, sans tiret au bord ni doublé ; sinon null. */
+export function cleanGithub(v: unknown): string | null {
+  const s = typeof v === "string" ? v.trim() : "";
+  return /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(s) ? s : null;
+}
+
+/** Classement des comptes visibles sur [from, to] : sous-requête partagée par /top et le rang de l'appelant. */
+const AGG = `SELECT a.id AS id, a.display AS display, SUM(d.secs) AS secs FROM accounts a JOIN days d ON d.account_id = a.id
+  WHERE a.participe = 1 AND a.is_public = 1 AND a.show_total = 1 AND d.day >= ? AND d.day <= ? GROUP BY a.id HAVING secs > 0`;
 
 async function auth(req: Request, env: Env): Promise<Account | null> {
   const t = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "")?.[1];
@@ -218,11 +237,49 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const raw = url.searchParams.get("date") ?? url.searchParams.get("week");
       const [from, to] = periodRange(per as Period, isDay(raw) ? raw : today);
       const rows = await env.DB.prepare(
-        `SELECT a.id, a.display, a.verified, SUM(d.secs) AS secs FROM accounts a JOIN days d ON d.account_id = a.id
+        `SELECT a.id, a.display, a.verified, a.github, SUM(d.secs) AS secs FROM accounts a JOIN days d ON d.account_id = a.id
          WHERE a.participe = 1 AND a.is_public = 1 AND a.show_total = 1 AND d.day >= ? AND d.day <= ?
          GROUP BY a.id HAVING secs > 0 ORDER BY secs DESC, a.id LIMIT 100`,
-      ).bind(from, to).all<{ id: string; display: string; verified: number; secs: number }>();
-      return json({ period: per, from, to, week: from, entries: rows.results.map((r) => ({ id: r.id, name: r.display, verified: !!r.verified, secs: r.secs })) });
+      ).bind(from, to).all<{ id: string; display: string; verified: number; github: string | null; secs: number }>();
+      const out: Record<string, unknown> = { period: per, from, to, week: from, entries: rows.results.map((r) => ({ id: r.id, name: r.display, verified: !!r.verified, secs: r.secs, github: r.github })) };
+      // Avec un jeton : rang de l'appelant (même au-delà des 100 premiers) et personne juste devant lui.
+      const me = req.headers.get("authorization") ? await auth(req, env) : null;
+      if (me) {
+        const mine = await env.DB.prepare(`SELECT secs FROM (${AGG}) WHERE id = ?`).bind(from, to, me.id).first<{ secs: number }>();
+        if (mine) {
+          const before = `(secs > ? OR (secs = ? AND id < ?))`;
+          const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM (${AGG}) WHERE ${before}`).bind(from, to, mine.secs, mine.secs, me.id).first<{ n: number }>();
+          const ahead = await env.DB.prepare(`SELECT id, display, secs FROM (${AGG}) WHERE ${before} ORDER BY secs ASC, id DESC LIMIT 1`)
+            .bind(from, to, mine.secs, mine.secs, me.id).first<{ id: string; display: string; secs: number }>();
+          out.me = { id: me.id, rank: (n?.n ?? 0) + 1, secs: mine.secs, ahead: ahead ? { id: ahead.id, name: ahead.display, secs: ahead.secs } : null };
+        } else out.me = null;
+      }
+      return json(out);
+    }
+
+    if (path === "/live" && req.method === "GET") {
+      // Qui révise en ce moment : profils publics visibles au classement, signal récent. Matière déjà abrégée par le client.
+      const rows = await env.DB.prepare(
+        `SELECT id, display, studying_subject, studying_at FROM accounts
+         WHERE participe = 1 AND is_public = 1 AND show_total = 1 AND studying_subject IS NOT NULL AND studying_at > ?
+         ORDER BY studying_at DESC, id LIMIT 50`,
+      ).bind(now - PRESENCE_TTL).all<{ id: string; display: string; studying_subject: string; studying_at: number }>();
+      return json({ entries: rows.results.map((r) => ({ id: r.id, name: r.display, subject: r.studying_subject, since: r.studying_at })) });
+    }
+
+    if (path === "/me/presence" && req.method === "PUT") {
+      const a = await auth(req, env);
+      if (!a) return err(401, "non connecté");
+      const b = (await req.json()) as { subject?: unknown };
+      const subject = cleanSubject(b.subject);
+      // Présence seulement pour un profil public qui participe ; sinon on efface.
+      const visible = !!a.participe && !!a.is_public && !!a.show_total;
+      if (!subject || !visible) {
+        if (a.studying_subject !== null) await env.DB.prepare("UPDATE accounts SET studying_subject = NULL, studying_at = NULL WHERE id = ?").bind(a.id).run();
+        return json({ ok: true, live: false });
+      }
+      await env.DB.prepare("UPDATE accounts SET studying_subject = ?, studying_at = ? WHERE id = ?").bind(subject, now, a.id).run();
+      return json({ ok: true, live: true });
     }
 
     const m = /^\/u\/([0-9a-f]{16})$/.exec(path);
@@ -230,7 +287,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const a = await env.DB.prepare("SELECT * FROM accounts WHERE id = ?").bind(m[1]).first<Account>();
       if (!a || !a.participe || !a.is_public) return json({ private: true });
       const days = await env.DB.prepare("SELECT day, secs, subjects, hours FROM days WHERE account_id = ? ORDER BY day").bind(a.id).all<{ day: string; secs: number; subjects: string | null; hours: string | null }>();
-      const out: Record<string, unknown> = { private: false, name: a.display, verified: !!a.verified };
+      const out: Record<string, unknown> = { private: false, name: a.display, verified: !!a.verified, github: a.github };
       if (a.show_total) out.days = days.results.map((d) => ({ day: d.day, secs: d.secs }));
       if (a.show_subjects) out.subjects = days.results.filter((d) => d.subjects).map((d) => ({ day: d.day, subjects: JSON.parse(d.subjects!) }));
       if (a.show_hours) out.hours = days.results.filter((d) => d.hours).map((d) => ({ day: d.day, hours: JSON.parse(d.hours!) }));
@@ -253,7 +310,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const a = await auth(req, env);
       if (!a) return err(401, "non connecté");
       const b = (await req.json()) as {
-        participe: boolean; display: string; public: boolean; total: boolean; subjects: boolean; hours: boolean; streak: boolean;
+        participe: boolean; display: string; github?: unknown; public: boolean; total: boolean; subjects: boolean; hours: boolean; streak: boolean;
         payload?: { days?: { day: string; secs: number; subjects?: Record<string, number>; hours?: number[] }[]; streak?: number | null };
       };
       // Retrait : tout est effacé, le compte reste (jeton conservé).
@@ -264,9 +321,10 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       const hi = addDays(new Date(now).toISOString().slice(0, 10), 1);
       const st = [
         env.DB.prepare(
-          "UPDATE accounts SET display=?, participe=?, is_public=?, show_total=?, show_subjects=?, show_hours=?, show_streak=?, streak=?, updated_at=? WHERE id=?",
-        ).bind(display, on ? 1 : 0, f(b.public), f(b.total), f(b.subjects), f(b.hours), f(b.streak), on && b.streak && Number.isInteger(b.payload?.streak) ? b.payload!.streak! : null, now, a.id),
+          "UPDATE accounts SET display=?, participe=?, is_public=?, show_total=?, show_subjects=?, show_hours=?, show_streak=?, streak=?, updated_at=?, github=? WHERE id=?",
+        ).bind(display, on ? 1 : 0, f(b.public), f(b.total), f(b.subjects), f(b.hours), f(b.streak), on && b.streak && Number.isInteger(b.payload?.streak) ? b.payload!.streak! : null, now, on ? cleanGithub(b.github) : null, a.id),
       ];
+      if (!on || !f(b.public) || !f(b.total)) st.push(env.DB.prepare("UPDATE accounts SET studying_subject = NULL, studying_at = NULL WHERE id = ?").bind(a.id));
       const kept: string[] = [];
       if (on) {
         for (const d of (b.payload?.days ?? []).slice(0, KEEP_DAYS + 2)) {

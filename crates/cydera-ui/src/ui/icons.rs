@@ -21,3 +21,45 @@ pub fn refresh(painter: &egui::Painter, c: Pos2, r: f32, color: Color32, angle: 
     let d = tip - normal * h * 0.6;
     painter.add(Shape::convex_polygon(vec![a, b, d], color, Stroke::NONE));
 }
+
+/// Sens d'un pictogramme fléché.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Glyph {
+    Play,
+    Pause,
+    Prev,
+    Next,
+}
+
+/// Bouton à pictogramme dessiné (pas de dépendance aux polices d'emoji), avec libellé pour les
+/// lecteurs d'écran, info-bulle et cible de `min` × hauteur de ligne au moins.
+pub fn icon_button(ui: &mut egui::Ui, glyph: Glyph, color: Color32, label: &str, tip: &str) -> egui::Response {
+    let h = ui.spacing().interact_size.y.max(28.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(h.max(34.0), h), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let v = ui.style().interact(&resp);
+    ui.painter().rect(rect, egui::CornerRadius::same(3), v.weak_bg_fill, v.bg_stroke, egui::StrokeKind::Inside);
+    let c = rect.center();
+    let s = Stroke::new(2.0, color);
+    let k = 5.0;
+    match glyph {
+        Glyph::Play => {
+            ui.painter().add(Shape::convex_polygon(
+                vec![Pos2::new(c.x - k * 0.7, c.y - k), Pos2::new(c.x + k * 1.0, c.y), Pos2::new(c.x - k * 0.7, c.y + k)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Glyph::Pause => {
+            for dx in [-k * 0.55, k * 0.55] {
+                ui.painter().line_segment([Pos2::new(c.x + dx, c.y - k), Pos2::new(c.x + dx, c.y + k)], Stroke::new(2.6, color));
+            }
+        }
+        Glyph::Prev | Glyph::Next => {
+            let d = if glyph == Glyph::Prev { -1.0 } else { 1.0 };
+            let tip = Pos2::new(c.x + d * k * 0.6, c.y);
+            ui.painter().add(Shape::line(vec![Pos2::new(c.x - d * k * 0.6, c.y - k), tip, Pos2::new(c.x - d * k * 0.6, c.y + k)], s));
+        }
+    }
+    resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+}

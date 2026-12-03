@@ -10,6 +10,22 @@ type Picker = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 type Parser = Box<dyn Fn(&[u8]) -> Result<Vec<Profile>, String> + Send + Sync>;
 static PICKER: OnceLock<Picker> = OnceLock::new();
 static PARSER: OnceLock<Parser> = OnceLock::new();
+/// « Enregistrer sous » : reçoit un nom de fichier proposé et son extension, renvoie le chemin choisi.
+type Saver = Box<dyn Fn(&str, &str) -> Option<PathBuf> + Send + Sync>;
+static SAVER: OnceLock<Saver> = OnceLock::new();
+
+pub fn set_saver(f: impl Fn(&str, &str) -> Option<PathBuf> + Send + Sync + 'static) {
+    let _ = SAVER.set(Box::new(f));
+}
+
+pub fn can_save() -> bool {
+    SAVER.get().is_some()
+}
+
+/// Dialogue « Enregistrer sous » (bloquant). `None` si annulé ou indisponible.
+pub fn pick_save(name: &str, ext: &str) -> Option<PathBuf> {
+    SAVER.get().and_then(|f| f(name, ext))
+}
 
 /// Dialogue « Ouvrir un PDF » (bloquant : appelé hors du fil de l'interface).
 pub fn set_pdf_picker(f: impl Fn() -> Option<PathBuf> + Send + Sync + 'static) {

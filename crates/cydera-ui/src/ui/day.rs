@@ -37,7 +37,7 @@ pub fn show(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, now: NaiveDat
                     day.iter().map(|c| c.end).max().unwrap_or(last.end).format("%H:%M")
                 ))
                 .font(mono(12.0))
-                .color(theme::MUTED),
+                .color(theme::MUTED()),
             );
         }
     });
@@ -82,18 +82,18 @@ fn strip(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, today: NaiveDate
         let r = Rect::from_min_size(pos2(rect.left() + item_w * k as f32, rect.top()), vec2(item_w, 76.0));
         let item = ui.interact(r, ui.id().with(("strip", d)), Sense::click());
         if item.hovered() && off != 0 {
-            painter.rect_filled(r.shrink(3.0), CornerRadius::same(4), theme::CARD);
+            painter.rect_filled(r.shrink(3.0), CornerRadius::same(4), theme::CARD());
         }
         let weekend = matches!(d.weekday(), Weekday::Sat | Weekday::Sun);
         let mut col = if off == 0 {
-            theme::TEXT
+            theme::TEXT()
         } else if weekend {
-            theme::DIM
+            theme::DIM()
         } else {
-            theme::MUTED
+            theme::MUTED()
         };
         if d == today && off != 0 {
-            col = theme::ACCENT;
+            col = theme::ACCENT();
         }
         if off.abs() == STRIP_DAYS {
             col = col.gamma_multiply(0.45);
@@ -102,14 +102,14 @@ fn strip(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, today: NaiveDate
         painter.text(pos2(r.center().x, r.top() + 4.0), Align2::CENTER_TOP, format!("{:02}", d.day()), num_font, col);
         painter.text(pos2(r.center().x, r.top() + 44.0), Align2::CENTER_TOP, jour_court(d), lbl_font, col);
         if store.has_day(d) {
-            let dot = if off == 0 { theme::ACCENT } else { col };
+            let dot = if off == 0 { theme::ACCENT() } else { col };
             painter.circle_filled(pos2(r.center().x, r.bottom() + 1.0), 2.5, dot);
         }
         if item.clicked() {
             action = Some(Action::Select(d));
         }
     }
-    painter.line_segment([pos2(rect.left(), rect.bottom()), pos2(rect.right(), rect.bottom())], Stroke::new(1.0, theme::LINE));
+    painter.line_segment([pos2(rect.left(), rect.bottom()), pos2(rect.right(), rect.bottom())], Stroke::new(1.0, theme::LINE()));
 
     // Molette sur le bandeau → jour précédent / suivant
     if resp.contains_pointer() {
@@ -129,7 +129,7 @@ fn strip(ui: &mut egui::Ui, store: &Store, selected: NaiveDate, today: NaiveDate
 fn empty(ui: &mut egui::Ui, store: &Store, d: NaiveDate) {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new("Aucun cours").font(bold(26.0)).color(theme::MUTED));
+        ui.label(egui::RichText::new("Aucun cours").font(bold(26.0)).color(theme::MUTED()));
         ui.add_space(4.0);
         let msg = if store.week_age_min(d).is_none() {
             "Semaine pas encore synchronisée…"
@@ -138,6 +138,6 @@ fn empty(ui: &mut egui::Ui, store: &Store, d: NaiveDate) {
         } else {
             "Journée libre"
         };
-        ui.label(egui::RichText::new(msg).color(theme::DIM));
+        ui.label(egui::RichText::new(msg).color(theme::DIM()));
     });
 }

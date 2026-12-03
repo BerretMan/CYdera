@@ -7,7 +7,8 @@
 use eframe::egui;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const UUID: &str = "cydera-chrono@cytech.local";
 const FICHIERS: [(&str, &str); 2] =
@@ -27,9 +28,32 @@ fn dossier() -> Option<PathBuf> {
     cydera_core::platform::data_dir().map(|d| d.join("gnome-shell/extensions").join(UUID))
 }
 
+/// Lance `gnome-extensions` avec un délai maximal (5 s) : s'il se bloque, on le tue au lieu de
+/// laisser le fil et le processus pendre indéfiniment.
 fn gnome_ext(args: &[&str]) -> Option<String> {
-    let out = Command::new("gnome-extensions").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    use std::io::Read;
+    let mut enfant =
+        Command::new("gnome-extensions").args(args).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().ok()?;
+    let mut sortie = enfant.stdout.take()?;
+    let lecteur = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = sortie.by_ref().take(1 << 20).read_to_end(&mut v);
+        v
+    });
+    let debut = std::time::Instant::now();
+    let statut = loop {
+        match enfant.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if debut.elapsed().as_secs() < 5 => std::thread::sleep(std::time::Duration::from_millis(25)),
+            _ => {
+                let _ = enfant.kill();
+                let _ = enfant.wait();
+                return None;
+            }
+        }
+    };
+    let v = lecteur.join().ok()?;
+    statut.success().then(|| String::from_utf8_lossy(&v).into_owned())
 }
 
 /// Copie l'extension (si elle a changé) et demande son activation.
@@ -59,25 +83,44 @@ fn mesurer() -> Etat {
 
 /// État de l'extension, mesuré hors du fil d'interface (`gnome-extensions` met un moment à répondre).
 #[derive(Clone, Default)]
-pub struct Barre(Arc<Mutex<Option<Etat>>>);
+pub struct Barre(Arc<Mutex<Option<Etat>>>, Arc<AtomicBool>);
 
 impl Barre {
+    /// Verrou tolérant : un fil paniqué ne doit jamais faire tomber l'interface.
+    fn verrou(&self) -> MutexGuard<'_, Option<Etat>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn etat(&self) -> Option<Etat> {
-        *self.0.lock().unwrap()
+        *self.verrou()
     }
 
     /// Oublie l'état (réaffiché après une nouvelle mesure).
     pub fn oublier(&self) {
-        *self.0.lock().unwrap() = None;
+        *self.verrou() = None;
     }
 
+    /// Un seul travail à la fois : sans ce garde-fou, `mesurer` (appelé à chaque image tant que
+    /// l'état est inconnu) lançait une rafale de processus `gnome-extensions`.
     fn lancer(&self, ctx: &egui::Context, f: fn()) {
+        if self.1.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let (cette, ctx) = (self.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            f();
-            *cette.0.lock().unwrap() = Some(mesurer());
+        let lance = std::thread::Builder::new().name("barre-ubuntu".into()).spawn(move || {
+            // Le garde-fou doit toujours être relâché, même si le travail échoue.
+            let etat = std::panic::catch_unwind(|| {
+                f();
+                mesurer()
+            })
+            .unwrap_or(Etat::Indisponible);
+            *cette.verrou() = Some(etat);
+            cette.1.store(false, Ordering::Release);
             ctx.request_repaint();
         });
+        if lance.is_err() {
+            self.1.store(false, Ordering::Release);
+        }
     }
 
     /// Mesure l'état si on ne le connaît pas.

@@ -82,16 +82,16 @@ pub fn show<R>(
             let bg = Rect::from_min_max(pos2(vp.left(), vp.top()), pos2(vp.right(), pa.bg_bottom));
             ui.set_clip_rect(bg);
             let _ = ui.interact(bg, id.with("page_bg"), Sense::click_and_drag());
-            ui.painter().rect_filled(bg, CornerRadius::ZERO, theme::CARBON);
+            ui.painter().rect_filled(bg, CornerRadius::ZERO, theme::CARBON());
 
             // En-tête : retour à gauche, titre centré, filet en dessous.
             let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H));
             let p = ui.painter().clone();
-            p.line_segment([pos2(head.left(), head.bottom()), pos2(head.right(), head.bottom())], Stroke::new(1.0, theme::LINE));
-            let title_g = p.layout_no_wrap(title.to_string(), bold(18.0), theme::TEXT);
+            p.line_segment([pos2(head.left(), head.bottom()), pos2(head.right(), head.bottom())], Stroke::new(1.0, theme::LINE()));
+            let title_g = p.layout_no_wrap(title.to_string(), bold(18.0), theme::TEXT());
             let max_title = head.width() - 2.0 * (BACK + 12.0);
             let tpos = pos2(head.center().x - title_g.size().x.min(max_title) / 2.0, head.center().y - title_g.size().y / 2.0);
-            p.with_clip_rect(Rect::from_center_size(head.center(), vec2(max_title, HEADER_H))).galley(tpos, title_g, theme::TEXT);
+            p.with_clip_rect(Rect::from_center_size(head.center(), vec2(max_title, HEADER_H))).galley(tpos, title_g, theme::TEXT());
             if closable {
                 let br = Rect::from_min_size(pos2(head.left() + 4.0, head.center().y - BACK / 2.0), vec2(BACK, BACK));
                 let resp = ui.interact(br, id.with("page_back"), Sense::click());
@@ -99,11 +99,11 @@ pub fn show<R>(
                 let (hv, pr) = motion::press(ctx, id.with("page_back_fx"), resp.hovered(), resp.is_pointer_button_down_on());
                 let a = hv.max(pr);
                 if a > 0.01 {
-                    p.circle_filled(br.center(), BACK / 2.0, motion::lerp_color(theme::CARD_HOVER, theme::PRESS, pr).gamma_multiply(a));
+                    p.circle_filled(br.center(), BACK / 2.0, motion::lerp_color(theme::CARD_HOVER(), theme::PRESS(), pr).gamma_multiply(a));
                 }
                 // chevron « ‹ » dessiné (le glyphe manque dans la police proportionnelle)
                 let c = br.center();
-                let s = Stroke::new(2.4, theme::TEXT);
+                let s = Stroke::new(2.4, theme::TEXT());
                 p.line_segment([pos2(c.x + 4.0, c.y - 9.0), pos2(c.x - 5.0, c.y)], s);
                 p.line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 4.0, c.y + 9.0)], s);
                 back = resp.clicked();

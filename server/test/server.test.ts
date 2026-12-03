@@ -195,3 +195,48 @@ test("deuxième appareil : nouveau jeton, même compte", async () => {
   assert.equal((await t.call("PUT", "/me", priv(), a.token)).status, 200);
   assert.equal((await t.call("PUT", "/me", priv(), b.token)).status, 200);
 });
+
+test("rang de l'appelant dans /top", async () => {
+  const t = setup();
+  const a = await signup(t, "jean.dupont@etu.cyu.fr");
+  const b = await signup(t, "paul.martin@etu.cyu.fr");
+  const c = await signup(t, "lea.durand@etu.cyu.fr");
+  const day = (secs: number) => ({ payload: { days: [{ day: "2026-11-11", secs }] } });
+  await t.call("PUT", "/me", priv(day(3000)), a.token);
+  await t.call("PUT", "/me", priv({ display: "Paul M.", ...day(5000) }), b.token);
+  await t.call("PUT", "/me", priv({ display: "Léa D.", ...day(4000) }), c.token);
+  const q = "/top?period=week&date=2026-11-12";
+  assert.equal((await t.call("GET", q)).body.me, undefined); // anonyme : pas de rang
+  const ma = (await t.call("GET", q, undefined, a.token)).body.me;
+  assert.deepEqual([ma.rank, ma.secs, ma.ahead.name, ma.ahead.secs], [3, 3000, "Léa D.", 4000]); // devant : le plus proche
+  const mb = (await t.call("GET", q, undefined, b.token)).body.me;
+  assert.deepEqual([mb.rank, mb.ahead], [1, null]);
+  // pas visible au classement : pas de rang
+  await t.call("PUT", "/me", priv({ public: false, ...day(3000) }), a.token);
+  assert.equal((await t.call("GET", q, undefined, a.token)).body.me, null);
+});
+
+test("présence « en train de réviser »", async () => {
+  const t = setup();
+  const a = await signup(t, "jean.dupont@etu.cyu.fr");
+  const b = await signup(t, "paul.martin@etu.cyu.fr");
+  await t.call("PUT", "/me", priv({ payload }), a.token);
+  await t.call("PUT", "/me", priv({ display: "Paul M.", payload }), b.token);
+  assert.equal((await t.call("PUT", "/me/presence", { subject: "ALGO" })).status, 401);
+  assert.equal((await t.call("PUT", "/me/presence", { subject: "ALGO" }, a.token)).body.live, true);
+  await t.call("PUT", "/me/presence", { subject: "  Réseaux \n avancés très long " }, b.token);
+  const live = (await t.call("GET", "/live")).body.entries;
+  assert.deepEqual(live.map((e: any) => [e.name, e.subject]).sort(), [["Jean D.", "ALGO"], ["Paul M.", "Réseaux avan"]]);
+  // signal périmé après 15 min
+  t.env.NOW = () => NOW + 16 * 60_000;
+  assert.equal((await t.call("GET", "/live")).body.entries.length, 0);
+  t.env.NOW = () => NOW;
+  // arrêt explicite
+  await t.call("PUT", "/me/presence", { subject: null }, a.token);
+  assert.deepEqual((await t.call("GET", "/live")).body.entries.map((e: any) => e.name), ["Paul M."]);
+  // profil privé : jamais listé, et la présence existante est effacée
+  await t.call("PUT", "/me", priv({ display: "Paul M.", public: false, payload }), b.token);
+  assert.equal((await t.call("GET", "/live")).body.entries.length, 0);
+  assert.equal((await t.call("PUT", "/me/presence", { subject: "ALGO" }, b.token)).body.live, false);
+  assert.equal((await t.call("GET", "/live")).body.entries.length, 0);
+});

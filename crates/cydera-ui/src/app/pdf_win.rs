@@ -245,7 +245,7 @@ impl PdfView {
             if ui.add(egui::Button::new("−").min_size(sz)).on_hover_text("Dézoomer (Ctrl + molette)").clicked() {
                 self.zoom = (self.zoom / 1.25).max(0.4);
             }
-            ui.label(RichText::new(format!("{} %", (self.zoom * 100.0).round())).font(theme::mono(12.0)).color(theme::MUTED));
+            ui.label(RichText::new(format!("{} %", (self.zoom * 100.0).round())).font(theme::mono(12.0)).color(theme::MUTED()));
             if ui.add(egui::Button::new("+").min_size(sz)).on_hover_text("Zoomer (Ctrl + molette)").clicked() {
                 self.zoom = (self.zoom * 1.25).min(4.0);
             }
@@ -260,7 +260,9 @@ impl PdfView {
                 self.search_open = !self.search_open;
                 self.want_focus = self.search_open;
             }
-            ui.label(RichText::new(format!("page {} / {}", self.current + 1, self.sizes.len())).font(theme::mono(12.0)).color(theme::DIM));
+            ui.label(
+                RichText::new(format!("page {} / {}", self.current + 1, self.sizes.len())).font(theme::mono(12.0)).color(theme::DIM()),
+            );
             if !page_mode {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Ouvrir avec le système ↗").on_hover_text("Lecteur PDF par défaut").clicked() {
@@ -270,7 +272,7 @@ impl PdfView {
             }
         });
         if let Some(e) = &self.error {
-            ui.add(egui::Label::new(RichText::new(format!("Rendu impossible : {e}")).color(theme::NOW)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("Rendu impossible : {e}")).color(theme::NOW())).wrap());
         }
     }
 
@@ -327,15 +329,15 @@ impl PdfView {
                 self.step(1);
             }
             let (txt, col) = if self.text.is_none() && !self.no_text {
-                ("indexation…".to_string(), theme::DIM)
+                ("indexation…".to_string(), theme::DIM())
             } else if self.no_text {
-                ("pas de texte dans ce PDF (scan ?)".to_string(), theme::WARN)
+                ("pas de texte dans ce PDF (scan ?)".to_string(), theme::WARN())
             } else if self.query.trim().is_empty() {
-                (String::new(), theme::DIM)
+                (String::new(), theme::DIM())
             } else if self.hits.is_empty() {
-                ("aucun résultat".to_string(), theme::WARN)
+                ("aucun résultat".to_string(), theme::WARN())
             } else {
-                (format!("{} / {}", self.cur + 1, self.hits.len()), theme::MUTED)
+                (format!("{} / {}", self.cur + 1, self.hits.len()), theme::MUTED())
             };
             ui.label(RichText::new(txt).font(theme::mono(12.0)).color(col));
             if ui.add(egui::Button::new("×").min_size(sz)).on_hover_text("Fermer la recherche (Échap)").clicked() {
@@ -404,7 +406,7 @@ impl PdfView {
                 } else {
                     ui.painter().text(page.center(), egui::Align2::CENTER_CENTER, "…", bold(20.0), egui::Color32::GRAY);
                 }
-                ui.painter().rect_stroke(page, 0.0, egui::Stroke::new(1.0, theme::LINE), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(page, 0.0, egui::Stroke::new(1.0, theme::LINE()), egui::StrokeKind::Outside);
                 // Résultats de la recherche : jaune, le courant en orange.
                 if let Some(t) = text.as_ref() {
                     for (n, h) in hits.iter().enumerate().filter(|(_, h)| h.page == i) {
@@ -412,7 +414,7 @@ impl PdfView {
                         let r = to_screen(r).expand2(egui::vec2(1.0, 0.0));
                         if n == cur {
                             ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgba_unmultiplied(255, 140, 0, 120));
-                            ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.5, theme::CM), egui::StrokeKind::Outside);
+                            ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.5, theme::CM()), egui::StrokeKind::Outside);
                         } else {
                             ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgba_unmultiplied(255, 220, 0, 100));
                         }

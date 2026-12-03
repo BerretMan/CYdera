@@ -129,7 +129,8 @@ impl App {
         });
         // Bouton « retour » d'Android : ferme la feuille ou la page du dessus, sinon revient à aujourd'hui.
         if back {
-            if self.show_more {
+            if self.show_hub || self.show_more {
+                self.show_hub = false;
                 self.show_more = false;
             } else if !self.close_top_page() {
                 self.selected = now().date();

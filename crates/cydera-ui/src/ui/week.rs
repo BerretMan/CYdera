@@ -40,11 +40,11 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
         let r = Rect::from_min_size(pos2(head.left() + GUTTER + col_w * i as f32, head.top()), vec2(col_w, HEADER_H));
         let resp = ui.interact(r, ui.id().with(("whead", i)), Sense::click());
         if resp.hovered() {
-            painter.rect_filled(r.shrink(2.0), CornerRadius::same(4), theme::CARD);
+            painter.rect_filled(r.shrink(2.0), CornerRadius::same(4), theme::CARD());
         }
         let is_today = d == today;
-        let num_col = if is_today { theme::ACCENT } else { theme::TEXT };
-        painter.text(pos2(r.center().x, r.top() + 6.0), Align2::CENTER_TOP, jour_court(d), mono_bold(11.0), theme::MUTED);
+        let num_col = if is_today { theme::ACCENT() } else { theme::TEXT() };
+        painter.text(pos2(r.center().x, r.top() + 6.0), Align2::CENTER_TOP, jour_court(d), mono_bold(11.0), theme::MUTED());
         painter.text(pos2(r.center().x, r.top() + 22.0), Align2::CENTER_TOP, format!("{:02}", d.day()), mono_bold(22.0), num_col);
         let day: Vec<&&Cours> = week.iter().filter(|c| c.date() == d).collect();
         if !day.is_empty() && col_w >= 105.0 {
@@ -63,24 +63,25 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
                     format!("{}S · {}", st.seances, fmt_duration(st.minutes).replace(' ', "").to_uppercase())
                 },
                 mono(10.5),
-                theme::DIM,
+                theme::DIM(),
             );
         }
         if is_today {
             let bar = Rect::from_center_size(pos2(r.center().x, r.bottom() + 1.0), vec2(28.0, 3.0));
-            painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT);
+            painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT());
         }
         if resp.on_hover_text("Ouvrir la vue jour").clicked() {
             action = Some(Action::OpenDay(d));
         }
     }
-    painter.line_segment([pos2(head.left(), head.bottom() + 3.0), pos2(head.right(), head.bottom() + 3.0)], Stroke::new(1.0, theme::LINE));
+    painter
+        .line_segment([pos2(head.left(), head.bottom() + 3.0), pos2(head.right(), head.bottom() + 3.0)], Stroke::new(1.0, theme::LINE()));
     ui.add_space(6.0);
 
     // ---------- Grille horaire ----------
     let avail_h = ui.available_height();
     // téléphone : toute la journée tient à l'écran (jamais de défilement) ; bureau : 50 px/h au minimum
-    let min_px = if ui.ctx().content_rect().width() < 768.0 { 0.0 } else { 50.0 };
+    let min_px = if ui.ctx().content_rect().width() < 768.0 { agenda::enlarged_floor(ui) } else { 50.0 };
     let px_h = ((avail_h - 16.0) / n_hours).max(min_px);
     let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let total_h = px_h * n_hours + 12.0;
@@ -93,7 +94,7 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
         // Colonne du jour
         if let Some(i) = (0..n_days).find(|i| monday + Duration::days(*i as i64) == today) {
             let r = Rect::from_min_max(pos2(col_x(i), grid.top()), pos2(col_x(i) + col_w, grid.bottom()));
-            painter.rect_filled(r, CornerRadius::same(4), theme::PANEL);
+            painter.rect_filled(r, CornerRadius::same(4), theme::PANEL());
         }
         // Heures pleines (+ 18:30) et demi-heures
         for k in 0..=((DAY_END - DAY_START) / 30) {
@@ -107,14 +108,14 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
                     Align2::RIGHT_CENTER,
                     &format!("{:02}:{:02}", m / 60, m % 60),
                     mono(11.0),
-                    theme::DIM,
+                    theme::DIM(),
                 );
             }
-            let col = if full { theme::LINE_FAINT } else { theme::LINE_FAINT.gamma_multiply(0.45) };
+            let col = if full { theme::LINE_FAINT() } else { theme::LINE_FAINT().gamma_multiply(0.45) };
             painter.line_segment([pos2(grid.left() + GUTTER, y), pos2(grid.right(), y)], Stroke::new(1.0, col));
         }
         for i in 1..n_days {
-            painter.line_segment([pos2(col_x(i), grid.top()), pos2(col_x(i), grid.bottom())], Stroke::new(1.0, theme::LINE_FAINT));
+            painter.line_segment([pos2(col_x(i), grid.top()), pos2(col_x(i), grid.bottom())], Stroke::new(1.0, theme::LINE_FAINT()));
         }
 
         // Cours
@@ -178,17 +179,17 @@ pub fn show(ui: &mut egui::Ui, store: &Store, monday: NaiveDate, now: NaiveDateT
             let m = (t.hour() * 60 + t.minute()) as i64;
             if (DAY_START..=DAY_END).contains(&m) {
                 let y = y_of(now);
-                painter.line_segment([pos2(col_x(i), y), pos2(col_x(i) + col_w, y)], Stroke::new(2.0, theme::NOW));
-                painter.circle_filled(pos2(col_x(i), y), 4.5, theme::NOW);
+                painter.line_segment([pos2(col_x(i), y), pos2(col_x(i) + col_w, y)], Stroke::new(2.0, theme::NOW()));
+                painter.circle_filled(pos2(col_x(i), y), 4.5, theme::NOW());
                 let label = Rect::from_center_size(pos2(grid.left() + GUTTER / 2.0 - 4.0, y), vec2(GUTTER.min(44.0), 18.0));
-                painter.rect_filled(label, CornerRadius::same(2), theme::NOW);
+                painter.rect_filled(label, CornerRadius::same(2), theme::NOW());
                 theme::tabular(
                     &painter,
                     label.center(),
                     Align2::CENTER_CENTER,
                     &now.format("%H:%M").to_string(),
                     mono_bold(10.5),
-                    theme::TEXT,
+                    theme::TEXT(),
                 );
             }
         }

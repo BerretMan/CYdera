@@ -7,69 +7,220 @@ use eframe::egui::{
     Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-// ---- Surfaces (mates, sans transparence) ----
-pub const CARBON: Color32 = Color32::from_rgb(0x0E, 0x0E, 0x10);
+// ---- Apparence : sombre (identité « instrument ») ou claire, selon le réglage du système ----
+// HIG `dark-mode.md` : pas de réglage propre à l'appli, on suit l'apparence du système (et son
+// option « contraste élevé », `color.md › Best practices`).
+static LIGHT: AtomicBool = AtomicBool::new(false);
+static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+static MOBILE: AtomicBool = AtomicBool::new(false);
+static MIN_TEXT: AtomicU32 = AtomicU32::new(10.0f32.to_bits());
+
+/// Change l'apparence ; renvoie `true` si quelque chose a changé (il faut alors réappliquer les styles).
+pub fn set_appearance(light: bool, high_contrast: bool) -> bool {
+    let a = LIGHT.swap(light, Ordering::Relaxed) != light;
+    let b = HIGH_CONTRAST.swap(high_contrast, Ordering::Relaxed) != high_contrast;
+    a || b
+}
+
+pub fn is_light() -> bool {
+    LIGHT.load(Ordering::Relaxed)
+}
+
+fn hc() -> bool {
+    HIGH_CONTRAST.load(Ordering::Relaxed)
+}
+
+/// Taille de texte minimale (HIG `typography.md` : 11 pt sur mobile, 10 pt sur bureau).
+pub fn set_min_text(px: f32) {
+    MIN_TEXT.store(px.to_bits(), Ordering::Relaxed);
+}
+
+/// Interface tactile (téléphone) : cibles de 44 pt (HIG `accessibility.md › Mobility`).
+pub fn is_mobile() -> bool {
+    MOBILE.load(Ordering::Relaxed)
+}
+
+fn min_text() -> f32 {
+    f32::from_bits(MIN_TEXT.load(Ordering::Relaxed))
+}
+
+const fn rgb(c: u32) -> Color32 {
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+fn pick(dark: u32, light: u32) -> Color32 {
+    rgb(if is_light() { light } else { dark })
+}
+
+// Surfaces (mates, sans transparence). Les noms restent en capitales : ce sont d'anciennes constantes.
+#[allow(non_snake_case)]
+pub fn CARBON() -> Color32 {
+    pick(0x0E0E10, 0xF2F2F6)
+}
 /// Fond des panneaux : transparent pour laisser voir la grille à points.
 pub const BG: Color32 = Color32::TRANSPARENT;
-pub const PANEL: Color32 = Color32::from_rgb(0x12, 0x12, 0x15);
-pub const CARD: Color32 = Color32::from_rgb(0x16, 0x16, 0x1A);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x24);
-pub const LINE: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x32);
-pub const LINE_FAINT: Color32 = Color32::from_rgb(0x1D, 0x1D, 0x23);
-pub const WINDOW: Color32 = Color32::from_rgb(0x16, 0x16, 0x1A);
-pub const DOT: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
+#[allow(non_snake_case)]
+pub fn PANEL() -> Color32 {
+    pick(0x121215, 0xFAFAFC)
+}
+#[allow(non_snake_case)]
+pub fn CARD() -> Color32 {
+    pick(0x16161A, 0xFFFFFF)
+}
+#[allow(non_snake_case)]
+pub fn CARD_HOVER() -> Color32 {
+    pick(0x1E1E24, 0xEBEBF1)
+}
+#[allow(non_snake_case)]
+pub fn LINE() -> Color32 {
+    match (is_light(), hc()) {
+        (false, false) => rgb(0x2A2A32),
+        (false, true) => rgb(0x70707E),
+        (true, false) => rgb(0xC4C4CE),
+        (true, true) => rgb(0x6E6E7A),
+    }
+}
+#[allow(non_snake_case)]
+pub fn LINE_FAINT() -> Color32 {
+    if hc() { LINE() } else { pick(0x1D1D23, 0xE2E2E9) }
+}
+#[allow(non_snake_case)]
+pub fn WINDOW() -> Color32 {
+    CARD()
+}
+#[allow(non_snake_case)]
+pub fn DOT() -> Color32 {
+    pick(0x27272A, 0xD5D5DD)
+}
 
-// ---- Texte ----
-pub const TEXT: Color32 = Color32::from_rgb(0xF4, 0xF4, 0xF5);
-pub const MUTED: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
-/// 5,28:1 sur CARD (0x71717A ne donnait que 3,73:1, sous le seuil de 4,5:1 pour du texte de 10 px).
-pub const DIM: Color32 = Color32::from_rgb(0x8A, 0x8A, 0x94);
+// Texte. Contrastes (sur CARD) : sombre TEXT 16,4 / MUTED 7,0 / DIM 5,3 ; clair TEXT 16,1 / MUTED 7,6 / DIM 5,4.
+#[allow(non_snake_case)]
+pub fn TEXT() -> Color32 {
+    pick(0xF4F4F5, 0x1C1C1E)
+}
+#[allow(non_snake_case)]
+pub fn MUTED() -> Color32 {
+    if hc() { TEXT() } else { pick(0xA1A1AA, 0x55555F) }
+}
+/// 5,28:1 sur CARD en sombre (0x71717A ne donnait que 3,73:1, sous le seuil de 4,5:1 pour du texte de 10 px).
+#[allow(non_snake_case)]
+pub fn DIM() -> Color32 {
+    if hc() { pick(0xC4C4CC, 0x3E3E48) } else { pick(0x8A8A94, 0x666670) }
+}
 /// Fond d'un élément pressé.
-pub const PRESS: Color32 = Color32::from_rgb(0x26, 0x26, 0x2E);
+#[allow(non_snake_case)]
+pub fn PRESS() -> Color32 {
+    pick(0x26262E, 0xDCDCE4)
+}
+/// Texte posé sur un aplat de couleur vive (bouton principal, jour sélectionné…).
+#[allow(non_snake_case)]
+pub fn ON_FILL() -> Color32 {
+    if is_light() { Color32::WHITE } else { Color32::BLACK }
+}
+/// Fond de sélection / d'élément actif, teinté d'ACCENT.
+pub fn accent_wash() -> Color32 {
+    pick(0x072A33, 0xD3EEFA)
+}
 
-// ---- Accents « touches de synthé » ----
-pub const ACCENT: Color32 = Color32::from_rgb(0x00, 0xD1, 0xFF); // cyan technique
-pub const NOW: Color32 = Color32::from_rgb(0xFF, 0x3B, 0x30);
-pub const OK: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
-pub const WARN: Color32 = Color32::from_rgb(0xEA, 0xB3, 0x08); // jaune chantier
+// Accents « touches de synthé » : en clair, variantes assombries (≥ 4,5:1 sur blanc).
+#[allow(non_snake_case)]
+pub fn ACCENT() -> Color32 {
+    pick(0x00D1FF, 0x035E8F) // cyan technique
+}
+#[allow(non_snake_case)]
+pub fn NOW() -> Color32 {
+    pick(0xFF3B30, 0xC4251B)
+}
+#[allow(non_snake_case)]
+pub fn OK() -> Color32 {
+    pick(0x4ADE80, 0x15803D)
+}
+#[allow(non_snake_case)]
+pub fn WARN() -> Color32 {
+    pick(0xEAB308, 0x8F5200) // jaune chantier
+}
 
-pub const CM: Color32 = Color32::from_rgb(0xFF, 0x55, 0x00); // orange sécurité
-pub const TD: Color32 = Color32::from_rgb(0x2E, 0x5B, 0xFF); // bleu électrique
-pub const TP: Color32 = Color32::from_rgb(0xA8, 0x55, 0xF7);
-pub const EXAM: Color32 = Color32::from_rgb(0xD4, 0xF0, 0x00); // lime
-pub const INDISPO: Color32 = Color32::from_rgb(0xEA, 0xB3, 0x08);
-pub const AUTRE: Color32 = Color32::from_rgb(0x22, 0xC5, 0x5E);
+#[allow(non_snake_case)]
+pub fn CM() -> Color32 {
+    pick(0xFF5500, 0xBF3B00) // orange sécurité
+}
+#[allow(non_snake_case)]
+pub fn TD() -> Color32 {
+    pick(0x2E5BFF, 0x1D45D6) // bleu électrique
+}
+#[allow(non_snake_case)]
+pub fn TP() -> Color32 {
+    pick(0xA855F7, 0x7B2FC9)
+}
+#[allow(non_snake_case)]
+pub fn EXAM() -> Color32 {
+    pick(0xD4F000, 0x4A6B00) // lime
+}
+#[allow(non_snake_case)]
+pub fn INDISPO() -> Color32 {
+    WARN()
+}
+#[allow(non_snake_case)]
+pub fn AUTRE() -> Color32 {
+    pick(0x22C55E, 0x167A3A)
+}
 
 // ---- Lecture des mails : palette du thème Obsidian « Royal Velvet » (sombre, luminosité 75 %) ----
+// En clair, mêmes teintes à luminosité réduite.
 /// Gras (`strong` de Royal Velvet, hsl 330 100 % 75 %).
-pub const VELVET_PINK: Color32 = Color32::from_rgb(0xFF, 0x80, 0xC0);
+#[allow(non_snake_case)]
+pub fn VELVET_PINK() -> Color32 {
+    pick(0xFF80C0, 0xB0105F)
+}
 /// Italique.
-pub const VELVET_BLUE: Color32 = Color32::from_rgb(0x80, 0xFF, 0xEA);
+#[allow(non_snake_case)]
+pub fn VELVET_BLUE() -> Color32 {
+    pick(0x80FFEA, 0x007A6B)
+}
 /// Gras + italique, bord des citations.
-pub const VELVET_RED: Color32 = Color32::from_rgb(0xFF, 0x95, 0x80);
+#[allow(non_snake_case)]
+pub fn VELVET_RED() -> Color32 {
+    pick(0xFF9580, 0xB02A10)
+}
 /// Expéditeur.
-pub const VELVET_ORANGE: Color32 = Color32::from_rgb(0xFF, 0xCA, 0x80);
+#[allow(non_snake_case)]
+pub fn VELVET_ORANGE() -> Color32 {
+    pick(0xFFCA80, 0x8A4B00)
+}
 /// Copies (Cc).
-pub const VELVET_PURPLE: Color32 = Color32::from_rgb(0x95, 0x80, 0xFF);
+#[allow(non_snake_case)]
+pub fn VELVET_PURPLE() -> Color32 {
+    pick(0x9580FF, 0x4B2FD0)
+}
 /// Sujet.
-pub const VELVET_ORCHID: Color32 = Color32::from_rgb(0xDF, 0x80, 0xFF);
+#[allow(non_snake_case)]
+pub fn VELVET_ORCHID() -> Color32 {
+    pick(0xDF80FF, 0x8A1FB8)
+}
 /// Destinataires.
-pub const VELVET_GREEN: Color32 = Color32::from_rgb(0x8B, 0xFF, 0x80);
+#[allow(non_snake_case)]
+pub fn VELVET_GREEN() -> Color32 {
+    pick(0x8BFF80, 0x1F7A14)
+}
 /// Texte courant (crème, moins dur que le blanc pur sur un long texte).
-pub const VELVET_TEXT: Color32 = Color32::from_rgb(0xF8, 0xF8, 0xF2);
+#[allow(non_snake_case)]
+pub fn VELVET_TEXT() -> Color32 {
+    pick(0xF8F8F2, 0x1C1C1E)
+}
 
 /// Angles quasi droits partout (≤ 4 px).
 pub const RADIUS: u8 = 3;
 
 pub fn kind_color(k: Kind) -> Color32 {
     match k {
-        Kind::Cm => CM,
-        Kind::Td => TD,
-        Kind::Tp => TP,
-        Kind::Exam => EXAM,
-        Kind::Indispo => INDISPO,
-        Kind::Autre => AUTRE,
+        Kind::Cm => CM(),
+        Kind::Td => TD(),
+        Kind::Tp => TP(),
+        Kind::Exam => EXAM(),
+        Kind::Indispo => INDISPO(),
+        Kind::Autre => AUTRE(),
     }
 }
 
@@ -77,6 +228,7 @@ pub fn kind_color(k: Kind) -> Color32 {
 pub fn on_kind(k: Kind) -> Color32 {
     match k {
         Kind::Td => Color32::WHITE,
+        _ if is_light() => Color32::WHITE,
         _ => Color32::BLACK,
     }
 }
@@ -100,20 +252,20 @@ pub fn kind_tag(c: &Cours) -> String {
 
 /// Titres et texte : Space Grotesk (géométrique, gras).
 pub fn regular(size: f32) -> FontId {
-    FontId::proportional(size)
+    FontId::proportional(size.max(min_text()))
 }
 
 pub fn bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("bold".into()))
+    FontId::new(size.max(min_text()), FontFamily::Name("bold".into()))
 }
 
 /// Données chiffrées : JetBrains Mono.
 pub fn mono(size: f32) -> FontId {
-    FontId::monospace(size)
+    FontId::monospace(size.max(min_text()))
 }
 
 pub fn mono_bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("monobold".into()))
+    FontId::new(size.max(min_text()), FontFamily::Name("monobold".into()))
 }
 
 fn install_fonts(ctx: &egui::Context) {
@@ -144,43 +296,54 @@ fn install_fonts(ctx: &egui::Context) {
 
 pub fn apply(ctx: &egui::Context) {
     install_fonts(ctx);
+    restyle(ctx, false);
+}
 
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = CARBON;
-    v.window_fill = WINDOW;
-    v.extreme_bg_color = CARBON;
-    v.faint_bg_color = CARD;
-    v.override_text_color = Some(TEXT);
-    v.window_stroke = Stroke::new(1.0, LINE);
+/// (Ré)applique les styles egui : à appeler au démarrage, quand l'apparence système change et
+/// quand on passe du bureau au mobile (taille minimale du texte, corps de texte).
+pub fn restyle(ctx: &egui::Context, mobile: bool) {
+    MOBILE.store(mobile, Ordering::Relaxed);
+    set_min_text(if mobile { 11.0 } else { 10.0 });
+    let mut v = if is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
+    v.panel_fill = CARBON();
+    v.window_fill = WINDOW();
+    v.extreme_bg_color = CARBON();
+    v.faint_bg_color = CARD();
+    v.override_text_color = Some(TEXT());
+    v.window_stroke = Stroke::new(1.0, LINE());
     v.window_corner_radius = CornerRadius::same(RADIUS);
     // Ombre dure, décalée, façon sérigraphie : pas de flou.
-    v.window_shadow = egui::Shadow { offset: [5, 5], blur: 0, spread: 0, color: Color32::from_black_alpha(170) };
+    v.window_shadow =
+        egui::Shadow { offset: [5, 5], blur: 0, spread: 0, color: Color32::from_black_alpha(if is_light() { 60 } else { 170 }) };
     v.popup_shadow = v.window_shadow;
-    v.selection.bg_fill = Color32::from_rgb(0x07, 0x2A, 0x33);
-    v.selection.stroke = Stroke::new(1.5, ACCENT);
-    v.hyperlink_color = ACCENT;
+    v.selection.bg_fill = accent_wash();
+    v.selection.stroke = Stroke::new(1.5, ACCENT());
+    v.hyperlink_color = ACCENT();
 
     let r = CornerRadius::same(RADIUS);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = r;
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-    v.widgets.inactive.bg_fill = CARD;
-    v.widgets.inactive.weak_bg_fill = CARD;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
-    v.widgets.hovered.bg_fill = CARD_HOVER;
-    v.widgets.hovered.weak_bg_fill = CARD_HOVER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.5, ACCENT);
-    v.widgets.active.bg_fill = Color32::from_rgb(0x07, 0x2A, 0x33);
-    v.widgets.active.weak_bg_fill = Color32::from_rgb(0x07, 0x2A, 0x33);
-    v.widgets.active.bg_stroke = Stroke::new(1.5, ACCENT);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE());
+    v.widgets.inactive.bg_fill = CARD();
+    v.widgets.inactive.weak_bg_fill = CARD();
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE());
+    v.widgets.hovered.bg_fill = CARD_HOVER();
+    v.widgets.hovered.weak_bg_fill = CARD_HOVER();
+    v.widgets.hovered.bg_stroke = Stroke::new(1.5, ACCENT());
+    v.widgets.active.bg_fill = accent_wash();
+    v.widgets.active.weak_bg_fill = accent_wash();
+    v.widgets.active.bg_stroke = Stroke::new(1.5, ACCENT());
     ctx.set_visuals(v);
 
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = Vec2::new(8.0, 7.0);
+        // Un glisser à la souris fait défiler (comme au doigt) au lieu de sélectionner du texte ;
+        // la sélection reste active là où on copie (corps des mails).
+        s.interaction.selectable_labels = false;
         s.spacing.button_padding = Vec2::new(10.0, 5.0);
         s.spacing.window_margin = egui::Margin::same(16);
-        s.text_styles.insert(egui::TextStyle::Body, regular(14.5));
+        s.text_styles.insert(egui::TextStyle::Body, regular(if mobile { 16.0 } else { 14.5 }));
         s.text_styles.insert(egui::TextStyle::Button, mono_bold(12.0));
         s.text_styles.insert(egui::TextStyle::Small, mono(11.0));
         s.text_styles.insert(egui::TextStyle::Monospace, mono(13.0));
@@ -203,7 +366,7 @@ pub fn card_ex<R>(
 }
 
 pub fn card<R>(ui: &mut egui::Ui, margin: Margin, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
-    card_ex(ui, CARD, Stroke::new(1.0, LINE), RADIUS, margin, add)
+    card_ex(ui, CARD(), Stroke::new(1.0, LINE()), RADIUS, margin, add)
 }
 
 /// Titre de section coloré (pastille + libellé en capitales), comme les étiquettes des mails.
@@ -219,7 +382,7 @@ pub fn section(ui: &mut egui::Ui, text: &str, color: Color32) {
 
 /// Carte teintée : bordure et liseré gauche de la couleur de la section.
 pub fn card_tint<R>(ui: &mut egui::Ui, color: Color32, margin: Margin, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
-    let fill = CARD.lerp_to_gamma(color, 0.06);
+    let fill = CARD().lerp_to_gamma(color, 0.06);
     let r = card_ex(ui, fill, Stroke::new(1.0, color.gamma_multiply(0.35)), RADIUS, margin, add);
     let b = r.response.rect;
     ui.painter().rect_filled(Rect::from_min_max(b.left_top(), egui::pos2(b.left() + 3.0, b.bottom())), 1.0, color);
@@ -240,14 +403,14 @@ pub fn bouton(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, grand: 
 }
 
 pub fn bouton_ex(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, grand: bool, actif: bool) -> bool {
-    let c = if role == Role::Destructive { NOW } else { tint };
+    let c = if role == Role::Destructive { NOW() } else { tint };
     let (fg, fond, trait_) = match role {
-        Role::Primary => (CARBON, c, Color32::TRANSPARENT),
-        _ => (if role == Role::Destructive { c } else { TEXT }, c.gamma_multiply(0.14), c.gamma_multiply(0.45)),
+        Role::Primary => (ON_FILL(), c, Color32::TRANSPARENT),
+        _ => (if role == Role::Destructive { c } else { TEXT() }, c.gamma_multiply(0.14), c.gamma_multiply(0.45)),
     };
     let font = bold(13.5);
     let g = ui.painter().layout_no_wrap(texte.to_owned(), font, fg);
-    let h = if grand { 44.0 } else { 32.0 };
+    let h = if grand || is_mobile() { 44.0 } else { 32.0 };
     let size = vec2(g.size().x + 32.0, h);
     let (rect, resp) = ui.allocate_exact_size(size, if actif { egui::Sense::click() } else { egui::Sense::hover() });
     if ui.is_rect_visible(rect) {
@@ -268,7 +431,7 @@ pub fn bouton_ex(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, gran
             ui.painter().rect_stroke(rect, r, Stroke::new(1.0, trait_), egui::StrokeKind::Inside);
         }
         if resp.has_focus() {
-            ui.painter().rect_stroke(rect.expand(2.0), CornerRadius::same(11), Stroke::new(2.0, ACCENT), egui::StrokeKind::Outside);
+            ui.painter().rect_stroke(rect.expand(2.0), CornerRadius::same(11), Stroke::new(2.0, ACCENT()), egui::StrokeKind::Outside);
         }
         ui.painter().galley(rect.center() - g.size() / 2.0, g, fg);
     }
@@ -276,22 +439,34 @@ pub fn bouton_ex(ui: &mut egui::Ui, texte: &str, role: Role, tint: Color32, gran
     resp.clicked()
 }
 
-/// Interrupteur oui/non (comme dans « Barre Ubuntu »).
+/// Interrupteur oui/non. L'état ne repose pas sur la couleur seule : position du bouton, coche quand
+/// c'est allumé, piste vide cerclée quand c'est éteint (contraste ≥ 3:1, HIG `accessibility.md › Vision`).
 pub fn interrupteur(ui: &mut egui::Ui, on: &mut bool, tint: Color32) -> egui::Response {
-    let taille = vec2(38.0, 20.0);
+    let taille = if is_mobile() { vec2(51.0, 31.0) } else { vec2(40.0, 22.0) };
     let (rect, mut resp) = ui.allocate_exact_size(taille, egui::Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
     }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, ""));
     let t = ui.ctx().animate_bool(resp.id, *on);
-    let fond = MUTED.gamma_multiply(0.4).lerp_to_gamma(tint, t);
     let r = rect.height() / 2.0;
-    ui.painter().rect_filled(rect, r, fond);
+    let off_col = DIM();
+    ui.painter().rect_filled(rect, r, CARD().lerp_to_gamma(tint, t));
+    ui.painter().rect_stroke(rect, r, Stroke::new(1.5, off_col.lerp_to_gamma(tint, t)), egui::StrokeKind::Inside);
     let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
-    ui.painter().circle_filled(pos2(x, rect.center().y), r - 2.5, Color32::WHITE);
+    let knob = off_col.lerp_to_gamma(ON_FILL(), t);
+    ui.painter().circle_filled(pos2(x, rect.center().y), r - 4.0, knob);
+    if *on {
+        // coche dans le bouton
+        let c = pos2(x, rect.center().y);
+        let k = (r - 4.0) * 0.45;
+        let s = Stroke::new(1.8, tint);
+        ui.painter().line_segment([pos2(c.x - k, c.y), pos2(c.x - k * 0.25, c.y + k * 0.75)], s);
+        ui.painter().line_segment([pos2(c.x - k * 0.25, c.y + k * 0.75), pos2(c.x + k, c.y - k * 0.7)], s);
+    }
     if resp.has_focus() {
-        ui.painter().rect_stroke(rect.expand(2.0), r + 2.0, Stroke::new(2.0, ACCENT), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(rect.expand(2.0), r + 2.0, Stroke::new(2.0, ACCENT()), egui::StrokeKind::Outside);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -308,7 +483,7 @@ pub fn reglage(ui: &mut egui::Ui, on: &mut bool, titre: &str, detail: Option<&st
                 changed = true;
             }
             if let Some(d) = detail {
-                ui.add(egui::Label::new(egui::RichText::new(d).font(regular(12.0)).color(MUTED)).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(d).font(regular(12.0)).color(MUTED())).wrap());
             }
         });
     });
@@ -318,8 +493,8 @@ pub fn reglage(ui: &mut egui::Ui, on: &mut bool, titre: &str, detail: Option<&st
 
 /// Contrôle segmenté (HIG « Segmented controls ») : choix exclusif entre quelques options.
 pub fn segments(ui: &mut egui::Ui, sel: &mut usize, labels: &[&str], tint: Color32) {
-    let h = 30.0;
-    let w = ui.available_width().min(380.0);
+    let h = if is_mobile() { 44.0 } else { 30.0 };
+    let w = ui.available_width().min(if is_mobile() { 560.0 } else { 380.0 });
     let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(9), tint.gamma_multiply(0.10));
     let n = labels.len().max(1) as f32;
@@ -340,7 +515,7 @@ pub fn segments(ui: &mut egui::Ui, sel: &mut usize, labels: &[&str], tint: Color
         } else if resp.hovered() {
             ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(7), tint.gamma_multiply(0.10));
         }
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, bold(12.5), if on { TEXT } else { MUTED });
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, bold(12.5), if on { TEXT() } else { MUTED() });
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *sel = i;
         }
@@ -390,7 +565,7 @@ pub fn chip(painter: &Painter, anchor: Pos2, align: Align2, text: &str, font: Fo
     let g = painter.layout_no_wrap(text.to_string(), font, color);
     let size = g.size() + vec2(12.0, 4.0);
     let rect = align.anchor_size(anchor, size);
-    painter.rect_filled(rect, CornerRadius::same(2), CARBON);
+    painter.rect_filled(rect, CornerRadius::same(2), CARBON());
     painter.rect_stroke(rect, CornerRadius::same(2), Stroke::new(1.0, Color32::from_rgb(0x46, 0x46, 0x52)), egui::StrokeKind::Inside);
     let leg = Stroke::new(1.0, Color32::from_rgb(0x46, 0x46, 0x52));
     for f in [0.3, 0.7] {
@@ -404,7 +579,7 @@ pub fn chip(painter: &Painter, anchor: Pos2, align: Align2, text: &str, font: Fo
 
 /// Largeur d'une puce pour `text`.
 pub fn chip_width(painter: &Painter, text: &str, font: FontId) -> f32 {
-    painter.layout_no_wrap(text.to_string(), font, TEXT).size().x + 12.0
+    painter.layout_no_wrap(text.to_string(), font, TEXT()).size().x + 12.0
 }
 
 /// Opacité douce 0.3..1.0 pour faire « respirer » les deux-points de l'horloge.
@@ -418,13 +593,17 @@ pub fn blink(ctx: &egui::Context) -> f32 {
 }
 
 fn dot_texture(ctx: &egui::Context) -> TextureHandle {
-    let id = egui::Id::new("dot_grid_tex");
+    let id = egui::Id::new(("dot_grid_tex", is_light()));
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return t;
     }
     let mut img = egui::ColorImage::filled([20, 20], Color32::TRANSPARENT);
-    img.pixels[10 * 20 + 10] = DOT;
-    let t = ctx.load_texture("dot-grid", img, TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..TextureOptions::NEAREST });
+    img.pixels[10 * 20 + 10] = DOT();
+    let t = ctx.load_texture(
+        if is_light() { "dot-grid-l" } else { "dot-grid" },
+        img,
+        TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..TextureOptions::NEAREST },
+    );
     ctx.data_mut(|d| d.insert_temp(id, t.clone()));
     t
 }
@@ -433,7 +612,7 @@ fn dot_texture(ctx: &egui::Context) -> TextureHandle {
 pub fn paint_background(ctx: &egui::Context) {
     let r = ctx.content_rect();
     let p = ctx.layer_painter(LayerId::background());
-    p.rect_filled(r, CornerRadius::ZERO, CARBON);
+    p.rect_filled(r, CornerRadius::ZERO, CARBON());
     let tex = dot_texture(ctx);
     let mut m = Mesh::with_texture(tex.id());
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(r.width() / 20.0, r.height() / 20.0));
@@ -487,4 +666,64 @@ pub fn tabular_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32
 /// Texte monospace aligné (équivalent `ui.label` avec JetBrains Mono).
 pub fn mono_label(ui: &mut egui::Ui, text: impl Into<String>, size: f32, color: Color32) -> egui::Response {
     ui.label(egui::RichText::new(text.into()).font(mono(size)).color(color))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lum(c: Color32) -> f32 {
+        let f = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+
+    fn ratio(a: Color32, b: Color32) -> f32 {
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// HIG `accessibility.md › Vision` : 4,5:1 pour le texte, 3:1 pour les éléments graphiques,
+    /// en sombre, en clair et en contraste élevé (un seul test : l'apparence est globale).
+    #[test]
+    fn contrastes_des_deux_apparences() {
+        for (light, hc) in [(false, false), (true, false), (false, true), (true, true)] {
+            set_appearance(light, hc);
+            let mode = format!("clair={light} contraste={hc}");
+            for fond in [CARD(), CARBON(), CARD_HOVER()] {
+                for (nom, c) in [("TEXT", TEXT()), ("MUTED", MUTED()), ("DIM", DIM())] {
+                    let r = ratio(c, fond);
+                    assert!(r >= 4.5, "{nom} sur {fond:?} = {r:.2} ({mode})");
+                }
+            }
+            for (nom, c) in [("ACCENT", ACCENT()), ("NOW", NOW()), ("OK", OK()), ("WARN", WARN())] {
+                let r = ratio(c, CARD());
+                assert!(r >= 4.5, "{nom} sur CARD = {r:.2} ({mode})");
+            }
+            for k in [Kind::Cm, Kind::Td, Kind::Tp, Kind::Exam, Kind::Indispo, Kind::Autre] {
+                let r = ratio(on_kind(k), kind_color(k));
+                assert!(r >= 4.5, "texte sur {k:?} = {r:.2} ({mode})");
+                let r = ratio(kind_color(k), CARD());
+                assert!(r >= 3.0, "{k:?} sur CARD = {r:.2} ({mode})");
+            }
+            assert!(ratio(ON_FILL(), ACCENT()) >= 4.5, "texte du bouton principal ({mode})");
+            assert!(ratio(DIM(), CARD()) >= 3.0, "interrupteur éteint ({mode})");
+            for (nom, c) in [
+                ("PINK", VELVET_PINK()),
+                ("BLUE", VELVET_BLUE()),
+                ("RED", VELVET_RED()),
+                ("ORANGE", VELVET_ORANGE()),
+                ("PURPLE", VELVET_PURPLE()),
+                ("ORCHID", VELVET_ORCHID()),
+                ("GREEN", VELVET_GREEN()),
+                ("TEXT", VELVET_TEXT()),
+            ] {
+                let r = ratio(c, CARD());
+                assert!(r >= 4.5, "VELVET_{nom} sur CARD = {r:.2} ({mode})");
+            }
+        }
+        set_appearance(false, false);
+    }
 }

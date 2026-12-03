@@ -6,6 +6,7 @@ use crate::model::{Cours, Kind, fmt_duration, now};
 use crate::p2p::P2p;
 use crate::resto::{self, Gauge, Live, RestoData};
 use crate::study::{Chrono, fmt_hms};
+use crate::sysprefs;
 use crate::ui::devices::{self, DevAction, DevicesUi};
 use crate::ui::grades::{self as grades_ui, GradesUi};
 use crate::ui::revisions::{self, ExamRef, RevUi};
@@ -51,7 +52,7 @@ fn breakpoint(ctx: &egui::Context) -> Bp {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Act {
     Devices,
     Grades,
@@ -85,6 +86,12 @@ pub struct App {
     selected: NaiveDate,
     show_side: bool,
     last_bp: Option<Bp>,
+    /// Dernière lecture des préférences système (apparence, contraste, échelle du texte) et son instant.
+    prefs: (sysprefs::Prefs, Option<f64>),
+    /// Mise en page de styles appliquée (mobile ou non), pour restyler au changement.
+    styled_mobile: Option<bool>,
+    /// Dernier zoom appliqué par l'appli (un écart = Ctrl +/− de l'utilisateur).
+    zoom_applied: f32,
     tx: Sender<SyncMsg>,
     rx: Receiver<SyncMsg>,
     syncing: bool,
@@ -94,6 +101,8 @@ pub struct App {
     show_exams: bool,
     chrono: Chrono,
     rev_ui: RevUi,
+    /// Résultat du dernier export de données (affiché sous les boutons d'export).
+    export_msg: Option<(String, bool)>,
     show_rev: bool,
     /// Écran « Statistique » (graphiques de révision).
     show_stats: bool,
@@ -129,6 +138,8 @@ pub struct App {
     text_focus: Option<(egui::Id, f64)>,
     /// Feuille « Plus » de la barre d'onglets mobile.
     show_more: bool,
+    /// Feuille de l'onglet « Examens » (examens, révisions, statistiques, notes) ouverte.
+    show_hub: bool,
     /// Dernières marges système vues et l'instant de leur dernier changement (clavier qui s'ouvre…).
     last_insets: ([f32; 4], f64),
     /// Profils et notes (synchronisés via le journal partagé avec le chrono).
@@ -187,6 +198,9 @@ impl App {
             selected: today,
             show_side: true,
             last_bp: None,
+            prefs: (sysprefs::current(), None),
+            styled_mobile: None,
+            zoom_applied: 0.0,
             tx,
             rx,
             syncing: false,
@@ -196,6 +210,7 @@ impl App {
             show_exams: false,
             chrono,
             rev_ui: RevUi::default(),
+            export_msg: None,
             show_rev: false,
             show_stats: false,
             stats_ui: StatsUi::default(),
@@ -224,6 +239,7 @@ impl App {
             pending_paste: None,
             text_focus: None,
             show_more: false,
+            show_hub: false,
             last_insets: ([0.0; 4], 0.0),
             pair_req: None,
             grades,
@@ -378,8 +394,8 @@ impl App {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::RIGHT_BOTTOM, [-14.0, -14.0])
             .show(ctx, |ui| {
-                let b = egui::Button::new(RichText::new("COLLER").font(theme::mono_bold(13.0)).color(Color32::BLACK))
-                    .fill(theme::ACCENT)
+                let b = egui::Button::new(RichText::new("COLLER").font(theme::mono_bold(13.0)).color(theme::ON_FILL()))
+                    .fill(theme::ACCENT())
                     .corner_radius(22)
                     .min_size(egui::vec2(124.0, 44.0));
                 ui.add(b)
@@ -395,6 +411,37 @@ impl App {
             self.text_focus = Some((id, t));
             ctx.request_repaint();
         }
+    }
+}
+
+impl App {
+    /// Suit les préférences du système : clair/sombre, contraste élevé, taille du texte.
+    fn follow_system(&mut self, ctx: &egui::Context, bp: Bp) {
+        let t = ctx.input(|i| i.time);
+        let mut restyle = self.styled_mobile != Some(bp == Bp::Mobile);
+        if self.prefs.1.is_none_or(|p| t - p > 1.0) {
+            self.prefs = (sysprefs::current(), Some(t));
+            let p = self.prefs.0;
+            restyle |= theme::set_appearance(!p.dark.unwrap_or(true), p.high_contrast);
+        }
+        if restyle {
+            theme::restyle(ctx, bp == Bp::Mobile);
+            self.styled_mobile = Some(bp == Bp::Mobile);
+            ctx.request_repaint();
+        }
+        // Taille du texte = réglage de l'utilisateur × échelle de police du système. Un zoom changé
+        // ailleurs (Ctrl +/−) devient le nouveau réglage.
+        let sys = self.prefs.0.font_scale.clamp(0.8, 3.0);
+        let cur = ctx.zoom_factor();
+        if self.zoom_applied > 0.0 && (cur - self.zoom_applied).abs() > 1e-3 {
+            self.cfg.echelle_texte = (cur / sys).clamp(0.5, 3.0);
+            self.cfg.save();
+        }
+        let want = self.cfg.echelle_texte * sys;
+        if (want - cur).abs() > 1e-3 {
+            ctx.set_zoom_factor(want);
+        }
+        self.zoom_applied = want;
     }
 }
 
@@ -458,12 +505,13 @@ impl eframe::App for App {
         let now = now();
 
         let bp = breakpoint(&ctx);
+        self.follow_system(&ctx, bp);
         if bp == Bp::Mobile && self.last_bp != Some(Bp::Mobile) {
             self.view = View::Day; // sur mobile, la vue « Jour » est la vue par défaut
         }
         self.last_bp = Some(bp);
         // Cibles : 28 px sur bureau, 40 px en mobile/tactile (HIG accessibility.md › Controls).
-        let target = if bp == Bp::Mobile { 40.0 } else { 28.0 };
+        let target = if bp == Bp::Mobile { 44.0 } else { 28.0 };
         if (ctx.global_style().spacing.interact_size.y - target).abs() > 0.1 {
             ctx.global_style_mut(|s| s.spacing.interact_size.y = target);
         }
@@ -479,6 +527,16 @@ impl eframe::App for App {
         let (pad_x, pad_top): (i8, i8) = if bp == Bp::Mobile { (12, 10) } else { (28, 14) };
         let hints = bp != Bp::Mobile && screen.width() >= 1000.0 && screen.height() >= 640.0;
 
+        if bp != Bp::Mobile {
+            egui::Panel::top("menubar")
+                .frame(egui::Frame::new().fill(theme::PANEL()).stroke(egui::Stroke::new(1.0, theme::LINE_FAINT())).inner_margin(Margin {
+                    left: 12i8.saturating_add(il),
+                    right: 12i8.saturating_add(ir),
+                    top: 2i8.saturating_add(it),
+                    bottom: 2,
+                }))
+                .show(ui, |ui| self.menu_bar(ui, &ctx));
+        }
         egui::Panel::top("header")
             .frame(egui::Frame::new().fill(theme::BG).inner_margin(Margin {
                 left: pad_x.saturating_add(il),
@@ -513,7 +571,7 @@ impl eframe::App for App {
                 let unread = self.mail.unread();
                 let active = self.active_tab();
                 let r = egui::Panel::bottom("tabs")
-                    .frame(egui::Frame::new().fill(theme::PANEL).stroke(egui::Stroke::new(1.0, theme::LINE)).inner_margin(Margin {
+                    .frame(egui::Frame::new().fill(theme::PANEL()).stroke(egui::Stroke::new(1.0, theme::LINE())).inner_margin(Margin {
                         left: 4i8.saturating_add(il),
                         right: 4i8.saturating_add(ir),
                         top: 2,
@@ -541,7 +599,7 @@ impl eframe::App for App {
             }
         } else {
             egui::Panel::bottom("status")
-                .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(Margin {
+                .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(Margin {
                     left: 20i8.saturating_add(il),
                     right: 20i8.saturating_add(ir),
                     top: 6,
@@ -557,7 +615,7 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_size(330.0)
                 .size_range(260.0..=480.0)
-                .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(Margin::same(20)))
+                .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(Margin::same(20)))
                 .show(ui, |ui| action = ui::side::show(ui, &self.store, now, self.selected));
             self.apply(action);
         } else if self.show_side && bp == Bp::Mobile {
@@ -671,6 +729,9 @@ impl eframe::App for App {
         self.detail_window(&ctx);
         self.login_window(&ctx);
         self.devices_window(&ctx);
+        if let (true, Some(bottom)) = (self.show_hub, tab_top) {
+            self.hub_sheet(&ctx, bottom);
+        }
         if let (true, Some(bottom)) = (self.show_more, tab_top) {
             self.more_sheet(&ctx, bottom);
         }

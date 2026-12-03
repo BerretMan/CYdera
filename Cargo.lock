@@ -1283,6 +1283,7 @@ dependencies = [
  "cydera-sync",
  "eframe",
  "hayro",
+ "image",
  "qrcode",
  "tokio",
 ]
@@ -2860,6 +2861,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

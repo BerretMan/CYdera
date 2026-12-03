@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Mise à jour intégrée : ouvrir l'installeur système sur l'APK téléchargé. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Notifications de dépassement au classement (demandée à l'exécution depuis Android 13). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Reprogrammer le contrôle des dépassements après un redémarrage. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:label="Cydera"
         android:icon="@mipmap/ic_launcher"
@@ -44,6 +48,13 @@
         <receiver android:name="fr.cydera.app.WidgetActions" android:exported="false">
             <intent-filter>
                 <action android:name="fr.cydera.app.WIDGET_REFRESH" />
+            </intent-filter>
+        </receiver>
+        <!-- Dépassements au classement : réveil périodique, programmation et notification demandées par l'app. -->
+        <receiver android:name="fr.cydera.app.DepasseReceiver" android:exported="false" />
+        <receiver android:name="fr.cydera.app.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
     </application>

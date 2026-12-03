@@ -29,7 +29,7 @@ pub enum NomAffiche {
 }
 
 /// Réglages de confidentialité. Tout élève connecté est inscrit d'office (nom abrégé, total de la semaine) ;
-/// matières, horaires et série restent masqués tant qu'il ne les active pas.
+/// matières, horaires et série suivent le réglage unique « profil public ».
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Privacy {
@@ -37,6 +37,9 @@ pub struct Privacy {
     pub participe: bool,
     pub nom: NomAffiche,
     pub pseudo: String,
+    /// Compte GitHub dont la photo s'affiche au classement (vide = pas de photo). Jamais vérifié :
+    /// c'est un simple nom public, la photo est celle que GitHub publie pour lui.
+    pub github: String,
     /// Profil visible des autres (non = absent du classement et profil fermé).
     pub profil_public: bool,
     pub total: bool,
@@ -55,14 +58,40 @@ impl Default for Privacy {
             participe: true,
             nom: NomAffiche::default(),
             pseudo: String::new(),
+            github: String::new(),
             profil_public: true,
             total: true,
-            matieres: false,
-            horaires: false,
-            serie: false,
+            matieres: true,
+            horaires: true,
+            serie: true,
             compter_manuel: true,
             desinscrit: false,
         }
+    }
+}
+
+impl Privacy {
+    /// Réglage unique présenté à l'élève : « mon profil est public dans le classement ».
+    pub fn public(&self) -> bool {
+        self.participe && self.profil_public
+    }
+
+    /// Applique le réglage unique : participation, visibilité, temps total, matières, horaires et série
+    /// suivent ensemble (tout ou rien) ; les minutes manuelles comptent.
+    pub fn set_public(&mut self, v: bool) {
+        self.participe = v;
+        self.profil_public = v;
+        self.total = v;
+        self.matieres = v;
+        self.horaires = v;
+        self.serie = v;
+        self.compter_manuel = true;
+    }
+
+    /// Vrai si les réglages détaillés suivent bien le réglage unique (sinon on les remet d'équerre).
+    pub fn coherent(&self) -> bool {
+        let v = self.public();
+        self.total == v && self.matieres == v && self.horaires == v && self.serie == v && self.compter_manuel
     }
 }
 
@@ -185,6 +214,16 @@ pub fn nom_affiche(prenom: &str, nom: &str, p: &Privacy) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reglage_unique() {
+        let mut p = Privacy { matieres: true, horaires: true, serie: true, ..Privacy::default() };
+        assert!(p.public());
+        p.set_public(false);
+        assert!(!p.public() && !p.participe && !p.total);
+        p.set_public(true);
+        assert!(p.public() && p.total && p.matieres && p.horaires && p.serie && p.compter_manuel && p.coherent());
+    }
+
     fn d(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
     }
@@ -207,12 +246,13 @@ mod tests {
     }
 
     #[test]
-    fn par_defaut_seul_le_total_sort() {
+    fn par_defaut_tout_sort() {
         let s = [work("Maths", dt(10, 9, 0), dt(10, 10, 0))];
         let out = build(&s, d(10), &Privacy::default());
         assert_eq!(out.days.len(), 1);
         assert_eq!(out.days[0].secs, 3600);
-        assert!(out.days[0].subjects.is_empty() && out.days[0].hours.is_empty() && out.streak.is_none());
+        assert_eq!(out.days[0].subjects["Maths"], 3600);
+        assert!(!out.days[0].hours.is_empty() && out.streak.is_some());
     }
 
     #[test]

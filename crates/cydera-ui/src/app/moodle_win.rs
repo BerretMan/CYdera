@@ -379,7 +379,7 @@ impl Moodle {
                 if !self.ready() {
                     ui.label(
                         RichText::new("Connecte-toi d'abord avec tes identifiants ENT (les mêmes que pour l'emploi du temps).")
-                            .color(theme::WARN),
+                            .color(theme::WARN()),
                     );
                     return;
                 }
@@ -430,7 +430,7 @@ impl Moodle {
 
     fn row(ui: &mut egui::Ui, page: bool, text: String, col: egui::Color32) -> bool {
         let h = if page { 48.0 } else { 30.0 };
-        ui.add(egui::Button::new(RichText::new(text).color(col)).wrap().min_size(egui::vec2(ui.available_width(), h)).fill(theme::CARD))
+        ui.add(egui::Button::new(RichText::new(text).color(col)).wrap().min_size(egui::vec2(ui.available_width(), h)).fill(theme::CARD()))
             .clicked()
     }
 
@@ -460,11 +460,11 @@ impl Moodle {
         });
         if let Some(e) = &self.error {
             let off = if self.store.courses.is_empty() { "" } else { "Hors ligne : données en cache · " };
-            ui.add(egui::Label::new(RichText::new(format!("{off}{e}")).color(theme::NOW)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("{off}{e}")).color(theme::NOW())).wrap());
         }
         match &self.info {
-            Some(Ok(t)) => ui.add(egui::Label::new(RichText::new(t).color(theme::OK)).wrap()),
-            Some(Err(t)) => ui.add(egui::Label::new(RichText::new(t).color(theme::NOW)).wrap()),
+            Some(Ok(t)) => ui.add(egui::Label::new(RichText::new(t).color(theme::OK())).wrap()),
+            Some(Err(t)) => ui.add(egui::Label::new(RichText::new(t).color(theme::NOW())).wrap()),
             None => ui.label(""),
         };
         ui.add_space(4.0);
@@ -481,7 +481,7 @@ impl Moodle {
             let m = self.matiere.clone().unwrap_or_default();
             ui.add(egui::Label::new(RichText::new(format!("Quel cours Moodle pour « {m} » ?")).font(bold(15.0))).wrap());
             ui.add_space(6.0);
-            if Self::row(ui, page, "Aucun cours Moodle pour cette matière".into(), theme::MUTED) {
+            if Self::row(ui, page, "Aucun cours Moodle pour cette matière".into(), theme::MUTED()) {
                 todo.push(Ui::Pick(0));
             }
         } else {
@@ -502,10 +502,10 @@ impl Moodle {
         }
         if list.is_empty() {
             let txt = if self.store.courses.is_empty() { "Aucun cours chargé pour l'instant." } else { "Aucun cours ne correspond." };
-            ui.label(RichText::new(txt).color(theme::MUTED));
+            ui.label(RichText::new(txt).color(theme::MUTED()));
         }
         for c in list {
-            if Self::row(ui, page, c.name.clone(), theme::TEXT) {
+            if Self::row(ui, page, c.name.clone(), theme::TEXT()) {
                 todo.push(if picking { Ui::Pick(c.id) } else { Ui::OpenCourse(c.id) });
             }
         }
@@ -513,11 +513,11 @@ impl Moodle {
 
     fn course_ui(&mut self, ui: &mut egui::Ui, page: bool, id: u64, todo: &mut Vec<Ui>) {
         let Some((_, items)) = self.store.contents.get(&id) else {
-            ui.label(RichText::new(if self.pending > 0 { "Chargement…" } else { "Aucun document chargé." }).color(theme::MUTED));
+            ui.label(RichText::new(if self.pending > 0 { "Chargement…" } else { "Aucun document chargé." }).color(theme::MUTED()));
             return;
         };
         if items.is_empty() {
-            ui.label(RichText::new("Aucun document dans ce cours.").color(theme::MUTED));
+            ui.label(RichText::new("Aucun document dans ce cours.").color(theme::MUTED()));
         }
         let mut section: Option<&str> = None;
         for it in items {
@@ -525,7 +525,7 @@ impl Moodle {
                 section = Some(it.section.as_str());
                 ui.add_space(8.0);
                 let name = if it.section.is_empty() { "Général" } else { it.section.as_str() };
-                ui.add(egui::Label::new(RichText::new(name.to_uppercase()).font(theme::mono_bold(11.5)).color(theme::DIM)).wrap());
+                ui.add(egui::Label::new(RichText::new(name.to_uppercase()).font(theme::mono_bold(11.5)).color(theme::DIM())).wrap());
                 ui.add_space(2.0);
             }
             let is_folder = it.kind == ItemKind::Folder;
@@ -662,20 +662,20 @@ impl DocKind {
     /// Étiquette courte inscrite dans le pictogramme, et sa couleur.
     fn badge(self) -> (&'static str, egui::Color32) {
         match self {
-            Self::Pdf => ("PDF", theme::NOW),
-            Self::Slides => ("PPT", theme::CM),
-            Self::Word => ("DOC", theme::TD),
-            Self::Sheet => ("XLS", theme::OK),
-            Self::Text => ("TXT", theme::MUTED),
-            Self::Archive => ("ZIP", theme::WARN),
-            Self::Image => ("IMG", theme::TP),
-            Self::Video => ("VID", theme::VELVET_PINK),
-            Self::Audio => ("MP3", theme::VELVET_PINK),
-            Self::Code => ("</>", theme::ACCENT),
-            Self::Web => ("WEB", theme::ACCENT),
-            Self::Other => ("FILE", theme::MUTED),
-            Self::Folder => ("", theme::WARN),
-            Self::Link => ("URL", theme::ACCENT),
+            Self::Pdf => ("PDF", theme::NOW()),
+            Self::Slides => ("PPT", theme::CM()),
+            Self::Word => ("DOC", theme::TD()),
+            Self::Sheet => ("XLS", theme::OK()),
+            Self::Text => ("TXT", theme::MUTED()),
+            Self::Archive => ("ZIP", theme::WARN()),
+            Self::Image => ("IMG", theme::TP()),
+            Self::Video => ("VID", theme::VELVET_PINK()),
+            Self::Audio => ("MP3", theme::VELVET_PINK()),
+            Self::Code => ("</>", theme::ACCENT()),
+            Self::Web => ("WEB", theme::ACCENT()),
+            Self::Other => ("FILE", theme::MUTED()),
+            Self::Folder => ("", theme::WARN()),
+            Self::Link => ("URL", theme::ACCENT()),
         }
     }
 }
@@ -705,26 +705,26 @@ fn doc_icon(painter: &egui::Painter, rect: egui::Rect, kind: DocKind) {
 fn doc_row(ui: &mut egui::Ui, page: bool, kind: DocKind, title: &str, sub: &str) -> bool {
     let width = ui.available_width();
     let text_w = (width - 66.0).max(60.0);
-    let title_g = ui.painter().layout(title.to_string(), bold(14.5), theme::TEXT, text_w);
-    let sub_g = ui.painter().layout_no_wrap(sub.to_string(), theme::mono(11.0), theme::DIM);
+    let title_g = ui.painter().layout(title.to_string(), bold(14.5), theme::TEXT(), text_w);
+    let sub_g = ui.painter().layout_no_wrap(sub.to_string(), theme::mono(11.0), theme::DIM());
     let h = (title_g.size().y + sub_g.size().y + 18.0).max(if page { 58.0 } else { 52.0 });
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, h), egui::Sense::click());
     let bg = if resp.is_pointer_button_down_on() {
-        theme::PRESS
+        theme::PRESS()
     } else if resp.hovered() {
-        theme::CARD_HOVER
+        theme::CARD_HOVER()
     } else {
-        theme::CARD
+        theme::CARD()
     };
-    ui.painter().rect(rect, egui::CornerRadius::same(8), bg, egui::Stroke::new(1.0, theme::LINE_FAINT), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, egui::CornerRadius::same(8), bg, egui::Stroke::new(1.0, theme::LINE_FAINT()), egui::StrokeKind::Inside);
     let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 29.0, rect.center().y), egui::vec2(30.0, 38.0));
     doc_icon(ui.painter(), icon, kind);
     let text_h = title_g.size().y + 3.0 + sub_g.size().y;
     let top = rect.center().y - text_h / 2.0;
     let x = rect.left() + 54.0;
     let sub_pos = egui::pos2(x, top + title_g.size().y + 3.0);
-    ui.painter().galley(egui::pos2(x, top), title_g, theme::TEXT);
-    ui.painter().galley(sub_pos, sub_g, theme::DIM);
+    ui.painter().galley(egui::pos2(x, top), title_g, theme::TEXT());
+    ui.painter().galley(sub_pos, sub_g, theme::DIM());
     ui.add_space(4.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

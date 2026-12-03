@@ -39,10 +39,23 @@ fn de_bout_en_bout() {
         let body = api::push_body("Test E.", &p, &payload);
         api::push(&url, &c.token, body).await.unwrap();
 
-        let top = api::top(&url, api::Periode::Semaine, today).await.unwrap();
+        let top = api::top(&url, api::Periode::Semaine, today, None).await.unwrap();
         let e = top.entries.iter().find(|e| e.id == c.id).expect("présent au classement");
         assert_eq!(e.secs, 7200);
         assert_eq!(e.name, "Test E.");
+
+        // rang de l'appelant avec son jeton
+        let moi = api::top(&url, api::Periode::Semaine, today, Some(&c.token)).await.unwrap().me.expect("rang présent");
+        assert_eq!((moi.id.as_str(), moi.rank, moi.secs), (c.id.as_str(), 1, 7200));
+        assert!(moi.ahead.is_none());
+
+        // présence : visible tant que le profil est public, effacée sinon
+        api::push_presence(&url, &c.token, Some("MATH")).await.unwrap();
+        let live = api::live(&url).await.unwrap();
+        assert!(live.iter().any(|l| l.id == c.id && l.subject == "MATH"));
+        api::push_presence(&url, &c.token, None).await.unwrap();
+        assert!(api::live(&url).await.unwrap().iter().all(|l| l.id != c.id));
+        api::push_presence(&url, &c.token, Some("MATH")).await.unwrap();
 
         let prof = api::profil(&url, &c.id).await.unwrap();
         assert!(!prof.private && prof.subjects.is_some());
@@ -52,7 +65,8 @@ fn de_bout_en_bout() {
         let p2 = Privacy { profil_public: false, ..p };
         api::push(&url, &c.token, api::push_body("Test E.", &p2, &payload)).await.unwrap();
         assert!(api::profil(&url, &c.id).await.unwrap().private);
-        assert!(api::top(&url, api::Periode::Semaine, today).await.unwrap().entries.iter().all(|e| e.id != c.id));
+        assert!(api::live(&url).await.unwrap().iter().all(|l| l.id != c.id), "présence effacée en passant privé");
+        assert!(api::top(&url, api::Periode::Semaine, today, None).await.unwrap().entries.iter().all(|e| e.id != c.id));
 
         api::delete_account(&url, &c.token).await.unwrap();
         assert!(api::push(&url, &c.token, api::push_body("x", &p2, &payload)).await.is_err());

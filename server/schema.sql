@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   show_hours INTEGER NOT NULL DEFAULT 0,
   show_streak INTEGER NOT NULL DEFAULT 0,
   streak INTEGER,
+  studying_subject TEXT,           -- matière abrégée en cours de révision (NULL = personne ne révise)
+  github TEXT,                     -- nom GitHub dont la photo s'affiche au classement (NULL = aucune)
+  studying_at INTEGER,             -- dernier signal de présence (ms) ; périmé après PRESENCE_TTL
   proof_hash TEXT,                 -- SHA-256 de la preuve d'accès à la boîte mail (reprise du compte sur un autre appareil)
   updated_at INTEGER NOT NULL
 );

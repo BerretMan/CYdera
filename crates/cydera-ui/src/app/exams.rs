@@ -40,7 +40,7 @@ impl App {
             ui.set_width(if page { ui.available_width() } else { win_w - 32.0 });
             let exams = self.upcoming_exams();
             if exams.is_empty() {
-                ui.label(RichText::new("Aucun examen prévu dans l'emploi du temps synchronisé.").color(theme::MUTED));
+                ui.label(RichText::new("Aucun examen prévu dans l'emploi du temps synchronisé.").color(theme::MUTED()));
                 return;
             }
             let max_h = if page { ui.available_height() } else { 520.0 };
@@ -51,9 +51,9 @@ impl App {
                 for c in exams {
                     let days = (c.date() - today).num_days();
                     let col = match days {
-                        d if d <= 7 => theme::NOW,
-                        d if d <= 21 => theme::EXAM,
-                        _ => theme::ACCENT,
+                        d if d <= 7 => theme::NOW(),
+                        d if d <= 21 => theme::EXAM(),
+                        _ => theme::ACCENT(),
                     };
                     let mut rev_btn = egui::Rect::NOTHING;
                     let resp = theme::card(ui, Margin::symmetric(12, 10), |ui| {
@@ -77,7 +77,7 @@ impl App {
                                     c.end.format("%H:%M"),
                                     c.salle_courte
                                 );
-                                ui.add(egui::Label::new(RichText::new(meta).font(theme::mono(11.0)).color(theme::MUTED)).truncate());
+                                ui.add(egui::Label::new(RichText::new(meta).font(theme::mono(11.0)).color(theme::MUTED())).truncate());
                             });
                             let b = ui.add_sized([btn_w, if page { 44.0 } else { 28.0 }], egui::Button::new("⏱ RÉVISER"));
                             rev_btn = b.rect;

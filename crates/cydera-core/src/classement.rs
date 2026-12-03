@@ -56,12 +56,48 @@ pub struct Entry {
     pub name: String,
     pub verified: bool,
     pub secs: i64,
+    /// Compte GitHub choisi pour la photo (déjà validé par le serveur).
+    #[serde(default)]
+    pub github: Option<String>,
+}
+
+/// Rang de l'appelant (présent seulement avec un jeton et si son profil figure au classement).
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct Moi {
+    pub id: String,
+    pub rank: u32,
+    pub secs: i64,
+    /// La personne juste devant lui, s'il n'est pas premier.
+    pub ahead: Option<Voisin>,
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct Voisin {
+    pub id: String,
+    pub name: String,
+    pub secs: i64,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
 pub struct Top {
     pub week: String,
     pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub me: Option<Moi>,
+}
+
+/// Quelqu'un qui révise en ce moment (matière déjà abrégée).
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct Presence {
+    pub id: String,
+    pub name: String,
+    pub subject: String,
+}
+
+#[derive(Deserialize, Debug, Default)]
+struct Live {
+    #[serde(default)]
+    entries: Vec<Presence>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -89,6 +125,8 @@ pub struct Profil {
     pub name: String,
     #[serde(default)]
     pub verified: bool,
+    #[serde(default)]
+    pub github: Option<String>,
     pub days: Option<Vec<DayTotal>>,
     pub subjects: Option<Vec<DaySubjects>>,
     pub hours: Option<Vec<DayHours>>,
@@ -168,8 +206,45 @@ pub fn push_body(display: &str, p: &Privacy, payload: &Payload) -> serde_json::V
         "subjects": p.matieres,
         "hours": p.horaires,
         "streak": p.serie,
+        "github": valid_github(&p.github).unwrap_or_default(),
         "payload": payload,
     })
+}
+
+/// Nom d'utilisateur GitHub propre : accepte `@nom`, `github.com/nom` ou l'URL complète.
+/// 1 à 39 caractères alphanumériques ou tirets, sans tiret au début, à la fin ni doublé.
+pub fn valid_github(saisie: &str) -> Option<String> {
+    let mut s = saisie.trim();
+    for pre in ["https://", "http://", "www."] {
+        s = s.strip_prefix(pre).unwrap_or(s);
+    }
+    s = s.strip_prefix("github.com/").unwrap_or(s);
+    let s = s.trim_start_matches('@').split(['/', '?', '#']).next().unwrap_or("").trim();
+    let ok = !s.is_empty()
+        && s.len() <= 39
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && !s.contains("--");
+    ok.then(|| s.to_string())
+}
+
+/// Photo de profil GitHub (octets PNG/JPEG, 1 Mo au plus). Public, sans jeton ni identifiant Cydera.
+pub async fn avatar(login: &str) -> Result<Vec<u8>, String> {
+    let login = valid_github(login).ok_or("nom GitHub invalide")?;
+    let r =
+        client()?.get(format!("https://github.com/{login}.png?size=256")).send().await.map_err(|e| format!("GitHub injoignable : {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("photo introuvable ({})", r.status()));
+    }
+    if r.content_length().is_some_and(|n| n > 1 << 20) {
+        return Err("photo trop lourde".into());
+    }
+    let b = r.bytes().await.map_err(|e| e.to_string())?;
+    if b.len() > 1 << 20 {
+        return Err("photo trop lourde".into());
+    }
+    Ok(b.to_vec())
 }
 
 pub async fn push(url: &str, token: &str, body: serde_json::Value) -> Result<(), String> {
@@ -211,7 +286,8 @@ impl Periode {
         }
     }
 
-    fn api(self) -> &'static str {
+    /// Nom de la période dans l'API (`day`, `week`, `month`, `semester`).
+    pub fn cle(self) -> &'static str {
         match self {
             Periode::Jour => "day",
             Periode::Semaine => "week",
@@ -248,14 +324,33 @@ impl Periode {
     }
 }
 
-pub async fn top(url: &str, periode: Periode, date: chrono::NaiveDate) -> Result<Top, String> {
+/// Classement d'une période. Avec `token`, la réponse contient aussi le rang de l'appelant (`Top::me`).
+pub async fn top(url: &str, periode: Periode, date: chrono::NaiveDate, token: Option<&str>) -> Result<Top, String> {
     let date = date.format("%Y-%m-%d");
+    let mut r = client()?.get(format!("{}/top?period={}&date={date}", base(url)?, periode.cle()));
+    if let Some(t) = token {
+        r = r.bearer_auth(t);
+    }
+    parse(r.send().await.map_err(|e| format!("serveur injoignable : {e}"))?).await
+}
+
+/// Signale (ou efface, avec `None`) la matière abrégée en cours de révision.
+pub async fn push_presence(url: &str, token: &str, subject: Option<&str>) -> Result<(), String> {
     let r = client()?
-        .get(format!("{}/top?period={}&date={date}", base(url)?, periode.api()))
+        .put(format!("{}/me/presence", base(url)?))
+        .bearer_auth(token)
+        .header("content-type", "application/json")
+        .body(serde_json::json!({ "subject": subject }).to_string())
         .send()
         .await
         .map_err(|e| format!("serveur injoignable : {e}"))?;
-    parse(r).await
+    parse::<serde_json::Value>(r).await.map(|_| ())
+}
+
+/// Élèves qui révisent en ce moment.
+pub async fn live(url: &str) -> Result<Vec<Presence>, String> {
+    let r = client()?.get(format!("{}/live", base(url)?)).send().await.map_err(|e| format!("serveur injoignable : {e}"))?;
+    parse::<Live>(r).await.map(|l| l.entries)
 }
 
 pub async fn profil(url: &str, id: &str) -> Result<Profil, String> {
@@ -268,6 +363,16 @@ pub async fn profil(url: &str, id: &str) -> Result<Profil, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nom_github_valide() {
+        assert_eq!(valid_github("BerretMan").as_deref(), Some("BerretMan"));
+        assert_eq!(valid_github("  @a-b ").as_deref(), Some("a-b"));
+        assert_eq!(valid_github("https://github.com/BerretMan/repo?x=1").as_deref(), Some("BerretMan"));
+        for mauvais in ["", "-a", "a-", "a--b", "a b", "../x", "é", &"a".repeat(40)] {
+            assert_eq!(valid_github(mauvais), None, "{mauvais}");
+        }
+    }
+
     use super::*;
     use crate::leaderboard::{DayAgg, Payload};
 
@@ -281,7 +386,15 @@ mod tests {
 
     #[test]
     fn corps_sans_champ_masque() {
-        let p = Privacy { participe: true, profil_public: true, total: true, ..Default::default() };
+        let p = Privacy {
+            participe: true,
+            profil_public: true,
+            total: true,
+            matieres: false,
+            horaires: false,
+            serie: false,
+            ..Default::default()
+        };
         let payload = Payload {
             days: vec![DayAgg { day: chrono::NaiveDate::from_ymd_opt(2026, 11, 10).unwrap(), secs: 60, ..Default::default() }],
             streak: None,

@@ -13,6 +13,8 @@ cydera-sync = { path = "../cydera-sync" }
 qrcode = { version = "0.15", default-features = false }
 eframe.workspace = true
 tokio.workspace = true
+# Photos de profil GitHub du classement (PNG/JPEG), décodées puis réduites avant affichage.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 chrono.workspace = true
 
 # Aperçu PDF intégré (PC seulement : sur Android, le lecteur du système s'en charge).

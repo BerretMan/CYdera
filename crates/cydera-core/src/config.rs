@@ -26,6 +26,8 @@ pub struct Config {
     pub classement: crate::leaderboard::Privacy,
     /// Adresse https du serveur de classement (vide = classement indisponible).
     pub classement_url: String,
+    /// Taille du texte choisie par l'utilisateur (1,0 = 100 %), multipliée par l'échelle de police du système.
+    pub echelle_texte: f32,
 }
 
 /// Serveur de classement public (Worker Cloudflare, voir `server/`).
@@ -47,6 +49,7 @@ impl Default for Config {
             widget_barre: false,
             classement: Default::default(),
             classement_url: DEFAULT_CLASSEMENT_URL.into(),
+            echelle_texte: 1.0,
         }
     }
 }
@@ -72,6 +75,14 @@ impl Config {
         // Une config écrite avant l'arrivée du classement garde un champ vide : on remet le serveur par défaut.
         if c.classement_url.trim().is_empty() {
             c.classement_url = DEFAULT_CLASSEMENT_URL.into();
+        }
+        // Réglage unique « profil public » : les détails (matières, horaires, série) le suivent.
+        if !c.classement.coherent() {
+            let v = c.classement.public();
+            c.classement.set_public(v);
+        }
+        if !(0.5..=3.0).contains(&c.echelle_texte) {
+            c.echelle_texte = 1.0;
         }
         c
     }

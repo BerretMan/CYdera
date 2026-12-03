@@ -7,6 +7,29 @@ fn main() -> eframe::Result {
     config::migrate_legacy();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("runtime tokio");
 
+    // `cydera --mcp` : serveur MCP (JSON-RPC sur stdio), lecture seule sur les sessions de révision.
+    if std::env::args().any(|a| a == "--mcp") {
+        cydera_core::mcp::run_stdio(|| model::now().date());
+        return Ok(());
+    }
+
+    // `cydera --export [json|md]` : écrit tout l'historique de révision sur la sortie standard.
+    if let Some(fmt) =
+        std::env::args().skip_while(|a| a != "--export").nth(1).or_else(|| std::env::args().any(|a| a == "--export").then(|| "json".into()))
+    {
+        let sessions = cydera_core::export::load_sessions();
+        let today = model::now().date();
+        println!(
+            "{}",
+            if fmt == "md" {
+                cydera_core::export::export_markdown(&sessions, today)
+            } else {
+                cydera_core::export::export_json(&sessions, today)
+            }
+        );
+        return Ok(());
+    }
+
     // `cydera --dump` : vérifie le scraping sans interface.
     if std::env::args().any(|a| a == "--dump") {
         let cfg = config::Config::load();
@@ -120,6 +143,19 @@ fn main() -> eframe::Result {
     cydera_ui::files::set_pdf_picker(|| {
         rfd::FileDialog::new().set_title("Fiche ECTS (PDF)").add_filter("PDF", &["pdf", "PDF"]).pick_file()
     });
+    // Notifications de bureau via `notify-send` (libnotify) : rien à lier, absent = pas de notification.
+    cydera_ui::notify::set_notifier(|titre, texte| {
+        let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let (titre, texte) = (esc(titre), esc(texte));
+        // Hors du fil de l'interface : si le démon de notifications tarde, l'appli ne gèle pas.
+        std::thread::spawn(move || {
+            let _ =
+                std::process::Command::new("notify-send").args(["--app-name=Cydera", "--icon=cydera", "--"]).arg(titre).arg(texte).status();
+        });
+    });
+    cydera_ui::files::set_saver(|name, ext| {
+        rfd::FileDialog::new().set_title("Exporter mes révisions").set_file_name(name).add_filter(ext, &[ext]).save_file()
+    });
     cydera_ui::files::set_ects_parser(cydera_core::grades::ects::parse_ects);
 
     let handle = rt.handle().clone();
@@ -139,6 +175,7 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |cc| {
+            cydera_ui::sysprefs::start_desktop_watch();
             ui::theme::apply(&cc.egui_ctx);
             Ok(Box::new(app::App::new(handle, cc.egui_ctx.clone())))
         }),

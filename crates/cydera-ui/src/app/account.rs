@@ -139,11 +139,11 @@ impl App {
             .anchor(egui::Align2::CENTER_TOP, [0.0, 125.0])
             .default_width((ctx.content_rect().width() - 32.0).clamp(260.0, 380.0));
         ui::page::show(ctx, egui::Id::new("login"), "Connexion Celcat", win, None, true, |ui| {
-            ui.label(RichText::new("Identifiants CY Tech. Ils restent sur cet appareil.").font(regular(13.0)).color(theme::DIM));
+            ui.label(RichText::new("Identifiants CY Tech. Ils restent sur cet appareil.").font(regular(13.0)).color(theme::DIM()));
             ui.label(
                 RichText::new("Cydera est déjà sur ton PC ? Menu → Appareils : associe-les et les identifiants suivent.")
                     .font(regular(12.0))
-                    .color(theme::MUTED),
+                    .color(theme::MUTED()),
             );
             ui.add_space(8.0);
             let w = ui.available_width();
@@ -160,7 +160,7 @@ impl App {
                 submit = true;
             }
             if let Some(e) = &self.login.error {
-                ui.colored_label(theme::NOW, e);
+                ui.colored_label(theme::NOW(), e);
             }
             ui.add_space(8.0);
             if ui.add_enabled(ok, egui::Button::new(RichText::new("Enregistrer").font(bold(14.0))).min_size(egui::vec2(w, 48.0))).clicked()

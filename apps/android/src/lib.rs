@@ -19,6 +19,11 @@ fn android_main(app: AndroidApp) {
     // `decorView.getRootWindowInsets()`. Renvoie des pixels physiques [haut, droite, bas, gauche].
     let a = app.clone();
     cydera_ui::insets::set_provider(move || system_insets(&a).unwrap_or([0.0; 4]));
+    // Apparence (sombre/clair), échelle de police : lues dans `Resources.getConfiguration()`.
+    let ap = app.clone();
+    cydera_ui::sysprefs::set_provider(move || {
+        system_prefs(&ap).unwrap_or(cydera_ui::sysprefs::Prefs { font_scale: 1.0, dark: None, high_contrast: false })
+    });
     // Presse-papiers système (coller un ticket d'appairage, copier une salle…).
     let (ag, as_) = (app.clone(), app.clone());
     cydera_ui::clipboard::set_provider(
@@ -55,6 +60,26 @@ fn android_main(app: AndroidApp) {
             log::warn!("widgets : rafraîchissement impossible");
         }
     });
+    // Notifications de dépassement : par broadcast vers `DepasseReceiver` (non exporté). Le contrôle appli fermée est
+    // programmé par le même récepteur (`AlarmManager`) ; la permission « notifications » se demande à l'exécution.
+    let an = app.clone();
+    cydera_ui::notify::set_notifier(move |titre, texte| {
+        if broadcast(&an, "fr.cydera.app.DEPASSE_NOTIFY", &[("titre", titre), ("texte", texte)], &[]).is_err() {
+            log::warn!("notification : envoi impossible");
+        }
+    });
+    let ap = app.clone();
+    cydera_ui::notify::set_arriere_plan(move |actif| {
+        if broadcast(&ap, "fr.cydera.app.DEPASSE_SCHEDULE", &[], &[("actif", actif)]).is_err() {
+            log::warn!("dépassements : programmation impossible");
+        }
+    });
+    let aq = app.clone();
+    cydera_ui::notify::set_permission(move || {
+        if demander_permission_notifications(&aq).is_err() {
+            log::warn!("permission des notifications : demande impossible");
+        }
+    });
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("runtime tokio");
     let handle = rt.handle().clone();
 
@@ -70,6 +95,29 @@ fn android_main(app: AndroidApp) {
     if let Err(e) = res {
         log::error!("eframe: {e}");
     }
+}
+
+/// `Configuration.fontScale` et `uiMode` (bits 0x30 : 0x20 = nuit, 0x10 = jour).
+fn system_prefs(app: &AndroidApp) -> Option<cydera_ui::sysprefs::Prefs> {
+    use jni::objects::JObject;
+    use std::mem::ManuallyDrop;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<cydera_ui::sysprefs::Prefs> {
+        let activity = ManuallyDrop::new(unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) });
+        let res =
+            env.call_method(&*activity, jni::jni_str!("getResources"), jni::jni_sig!("()Landroid/content/res/Resources;"), &[])?.l()?;
+        let conf =
+            env.call_method(&res, jni::jni_str!("getConfiguration"), jni::jni_sig!("()Landroid/content/res/Configuration;"), &[])?.l()?;
+        let font_scale = env.get_field(&conf, jni::jni_str!("fontScale"), jni::jni_sig!("F"))?.f()?;
+        let ui_mode = env.get_field(&conf, jni::jni_str!("uiMode"), jni::jni_sig!("I"))?.i()?;
+        let dark = match ui_mode & 0x30 {
+            0x20 => Some(true),
+            0x10 => Some(false),
+            _ => None,
+        };
+        Ok(cydera_ui::sysprefs::Prefs { font_scale, dark, high_contrast: false })
+    })
+    .ok()
 }
 
 fn system_insets(app: &AndroidApp) -> Option<[f32; 4]> {
@@ -127,6 +175,85 @@ fn widget_refresh(app: &AndroidApp) -> jni::errors::Result<()> {
             jni::jni_str!("sendBroadcast"),
             jni::jni_sig!("(Landroid/content/Intent;)V"),
             &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    })
+}
+
+/// Broadcast explicite (paquet de l'app) avec des extras texte et booléens, reçu par un récepteur non exporté.
+fn broadcast(app: &AndroidApp, action: &str, textes: &[(&str, &str)], bools: &[(&str, bool)]) -> jni::errors::Result<()> {
+    use jni::objects::{JObject, JString, JValue};
+    use std::mem::ManuallyDrop;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = ManuallyDrop::new(unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) });
+        let act = JString::from_str(env, action)?;
+        let intent =
+            env.new_object(jni::jni_str!("android/content/Intent"), jni::jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&act)])?;
+        let pkg = JString::from_str(env, "fr.cydera.app")?;
+        env.call_method(
+            &intent,
+            jni::jni_str!("setPackage"),
+            jni::jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
+            &[JValue::Object(&pkg)],
+        )?;
+        for (k, v) in textes {
+            let (k, v) = (JString::from_str(env, k)?, JString::from_str(env, v)?);
+            env.call_method(
+                &intent,
+                jni::jni_str!("putExtra"),
+                jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+                &[JValue::Object(&k), JValue::Object(&v)],
+            )?;
+        }
+        for (k, v) in bools {
+            let k = JString::from_str(env, k)?;
+            env.call_method(
+                &intent,
+                jni::jni_str!("putExtra"),
+                jni::jni_sig!("(Ljava/lang/String;Z)Landroid/content/Intent;"),
+                &[JValue::Object(&k), JValue::Bool(*v)],
+            )?;
+        }
+        env.call_method(
+            &*activity,
+            jni::jni_str!("sendBroadcast"),
+            jni::jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    })
+}
+
+/// Android 13+ : demande la permission d'afficher des notifications (sans effet avant, ou si déjà accordée / refusée
+/// définitivement : le système ne remontre pas la boîte de dialogue).
+fn demander_permission_notifications(app: &AndroidApp) -> jni::errors::Result<()> {
+    use jni::objects::{JObject, JObjectArray, JString, JValue};
+    use std::mem::ManuallyDrop;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = ManuallyDrop::new(unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) });
+        let perm = JString::from_str(env, "android.permission.POST_NOTIFICATIONS")?;
+        // checkSelfPermission : 0 = accordée.
+        let etat = env
+            .call_method(
+                &*activity,
+                jni::jni_str!("checkSelfPermission"),
+                jni::jni_sig!("(Ljava/lang/String;)I"),
+                &[JValue::Object(&perm)],
+            )?
+            .i()?;
+        if etat == 0 {
+            return Ok(());
+        }
+        let vide = JString::from_str(env, "")?;
+        let tableau = JObjectArray::<JString>::new(env, 1, &vide)?;
+        tableau.set_element(env, 0, &perm)?;
+        env.call_method(
+            &*activity,
+            jni::jni_str!("requestPermissions"),
+            jni::jni_sig!("([Ljava/lang/String;I)V"),
+            &[JValue::Object(&tableau), JValue::Int(7)],
         )?;
         Ok(())
     })

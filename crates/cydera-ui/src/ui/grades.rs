@@ -119,10 +119,10 @@ fn parse(s: &str) -> Option<f32> {
 /// Couleur d'une moyenne : vert ≥ 10, jaune ≥ 8, rouge en dessous.
 fn avg_color(v: Option<f32>) -> Color32 {
     match v {
-        None => theme::DIM,
-        Some(x) if x >= calc::PASS => theme::OK,
-        Some(x) if x >= 8.0 => theme::WARN,
-        _ => theme::NOW,
+        None => theme::DIM(),
+        Some(x) if x >= calc::PASS => theme::OK(),
+        Some(x) if x >= 8.0 => theme::WARN(),
+        _ => theme::NOW(),
     }
 }
 
@@ -152,7 +152,7 @@ fn field(ui: &mut egui::Ui, te: egui::TextEdit<'_>) -> egui::Response {
 }
 
 fn section(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(bold(11.5)).color(theme::DIM));
+    ui.label(RichText::new(text).font(bold(11.5)).color(theme::DIM()));
 }
 
 pub fn show(ctx: &egui::Context, book: &mut Book, st: &mut GradesUi, open: &mut bool) {
@@ -203,7 +203,7 @@ pub fn show(ctx: &egui::Context, book: &mut Book, st: &mut GradesUi, open: &mut 
 
 fn body(ui: &mut egui::Ui, ctx: &egui::Context, book: &mut Book, st: &mut GradesUi, touch: bool) {
     if let Some((m, ok)) = &st.msg {
-        ui.add(egui::Label::new(RichText::new(m).color(if *ok { theme::OK } else { theme::NOW })).wrap());
+        ui.add(egui::Label::new(RichText::new(m).color(if *ok { theme::OK() } else { theme::NOW() })).wrap());
         ui.add_space(6.0);
     }
     if st.import.is_some() {
@@ -225,7 +225,7 @@ fn chooser(ui: &mut egui::Ui, ctx: &egui::Context, book: &mut Book, st: &mut Gra
         ui.add(
             egui::Label::new(
                 RichText::new("Choisis ton parcours : la liste des UE, matières et coefficients vient de la fiche ECTS de l'école.")
-                    .color(theme::MUTED),
+                    .color(theme::MUTED()),
             )
             .wrap(),
         );
@@ -239,7 +239,7 @@ fn chooser(ui: &mut egui::Ui, ctx: &egui::Context, book: &mut Book, st: &mut Gra
         let resp = theme::card(ui, Margin::symmetric(14, 12), |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(&label).font(bold(16.0)));
-            ui.label(RichText::new(detail).font(regular(12.5)).color(theme::MUTED));
+            ui.label(RichText::new(detail).font(regular(12.5)).color(theme::MUTED()));
         })
         .response;
         let click =
@@ -263,7 +263,7 @@ fn chooser(ui: &mut egui::Ui, ctx: &egui::Context, book: &mut Book, st: &mut Gra
         ui.label(
             RichText::new("ou glisse le PDF sur la fenêtre. Le profil importé arrive ensuite sur tes autres appareils.")
                 .font(regular(12.0))
-                .color(theme::DIM),
+                .color(theme::DIM()),
         );
     } else {
         ui.add(
@@ -272,7 +272,7 @@ fn chooser(ui: &mut egui::Ui, ctx: &egui::Context, book: &mut Book, st: &mut Gra
                     "Pour importer une autre fiche ECTS, fais-le depuis Cydera sur le PC : le profil arrivera ici par la synchro.",
                 )
                 .font(regular(12.5))
-                .color(theme::DIM),
+                .color(theme::DIM()),
             )
             .wrap(),
         );
@@ -304,7 +304,7 @@ fn import_view(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: boo
     let Some(Import::Preview(list)) = &mut st.import else {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new("Lecture de la fiche…").color(theme::MUTED));
+            ui.label(RichText::new("Lecture de la fiche…").color(theme::MUTED()));
         });
         return;
     };
@@ -315,7 +315,7 @@ fn import_view(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: boo
             } else {
                 "Vérifie le profil détecté avant de l'importer."
             })
-            .color(theme::MUTED),
+            .color(theme::MUTED()),
         )
         .wrap(),
     );
@@ -329,7 +329,7 @@ fn import_view(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: boo
             });
             for s in &p.semesters {
                 let ects: f32 = s.ues.iter().map(|u| u.ects).sum();
-                ui.label(RichText::new(format!("{} · {} ECTS", s.name, fmt_num(ects))).font(bold(12.5)).color(theme::DIM));
+                ui.label(RichText::new(format!("{} · {} ECTS", s.name, fmt_num(ects))).font(bold(12.5)).color(theme::DIM()));
                 for u in &s.ues {
                     let line = format!(
                         "{} {} · coef {} · {} matière{}",
@@ -339,7 +339,7 @@ fn import_view(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: boo
                         u.ecs.len(),
                         if u.ecs.len() > 1 { "s" } else { "" }
                     );
-                    ui.add(egui::Label::new(RichText::new(line).font(regular(12.5)).color(theme::MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(line).font(regular(12.5)).color(theme::MUTED())).truncate());
                 }
             }
         });
@@ -415,7 +415,7 @@ fn overview(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) 
     ui.add_space(10.0);
 
     if p.semesters.is_empty() {
-        ui.label(RichText::new("Ce profil est vide : « Modifier » pour ajouter UE et matières.").color(theme::MUTED));
+        ui.label(RichText::new("Ce profil est vide : « Modifier » pour ajouter UE et matières.").color(theme::MUTED()));
         return;
     }
     st.sem = st.sem.min(p.semesters.len() - 1);
@@ -430,7 +430,7 @@ fn overview(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) 
     }
     let sem = &p.semesters[st.sem];
     if sem.ues.is_empty() {
-        ui.label(RichText::new("Aucune UE dans ce semestre.").color(theme::MUTED));
+        ui.label(RichText::new("Aucune UE dans ce semestre.").color(theme::MUTED()));
     }
     for u in &sem.ues {
         ue_card(ui, book, st, &p, u, &grades, &r, touch);
@@ -439,7 +439,7 @@ fn overview(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) 
     ui.label(
         RichText::new("Moyenne d'UE = matières pondérées par leur coef ; semestre et année = UE pondérées par leur coef. Une matière sous sa note seuil empêche de valider l'UE.")
             .font(regular(11.5))
-            .color(theme::DIM),
+            .color(theme::DIM()),
     );
 }
 
@@ -453,12 +453,12 @@ fn summary(ui: &mut egui::Ui, p: &Profile, r: &Report) {
         let n = tiles.len() as f32;
         let w = ((ui.available_width() - gap * (n - 1.0)) / n - 26.0).clamp(56.0, 170.0);
         for (i, (t, a)) in tiles.iter().enumerate() {
-            let fill = if i == 0 { theme::CARD_HOVER } else { theme::CARD };
-            theme::card_ex(ui, fill, Stroke::new(1.0, theme::LINE), theme::RADIUS, Margin::symmetric(12, 8), |ui| {
+            let fill = if i == 0 { theme::CARD_HOVER() } else { theme::CARD() };
+            theme::card_ex(ui, fill, Stroke::new(1.0, theme::LINE()), theme::RADIUS, Margin::symmetric(12, 8), |ui| {
                 ui.set_width(w);
                 ui.vertical(|ui| {
                     ui.set_width(w);
-                    ui.label(RichText::new(t).font(mono_bold(11.0)).color(theme::DIM));
+                    ui.label(RichText::new(t).font(mono_bold(11.0)).color(theme::DIM()));
                     let v = a.value.map(fmt).unwrap_or_else(|| "—".into());
                     ui.add(
                         egui::Label::new(RichText::new(v).font(mono_bold(if i == 0 { 24.0 } else { 20.0 })).color(avg_color(a.value)))
@@ -469,7 +469,7 @@ fn summary(ui: &mut egui::Ui, p: &Profile, r: &Report) {
                         (Some(_), false) => "provisoire",
                         (Some(_), true) => "définitive",
                     };
-                    ui.label(RichText::new(note).font(regular(11.0)).color(theme::DIM));
+                    ui.label(RichText::new(note).font(regular(11.0)).color(theme::DIM()));
                 });
             });
         }
@@ -480,7 +480,7 @@ fn summary(ui: &mut egui::Ui, p: &Profile, r: &Report) {
         ui.label(
             RichText::new(format!("{below} matière{} sous la note seuil", if below > 1 { "s" } else { "" }))
                 .font(bold(13.0))
-                .color(theme::NOW),
+                .color(theme::NOW()),
         );
     }
 }
@@ -492,16 +492,16 @@ fn ue_card(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profile, u
     // « validée » seulement quand toutes les matières sont notées ; une note sous le seuil se voit tout de suite
     let status = match (avg.value, avg.complete) {
         (None, _) => None,
-        _ if below => Some(("sous le seuil", theme::NOW)),
-        (Some(_), false) => Some(("provisoire", theme::DIM)),
-        (Some(a), true) if a >= calc::PASS => Some(("validée", theme::OK)),
-        (Some(_), true) => Some(("non validée", theme::NOW)),
+        _ if below => Some(("sous le seuil", theme::NOW())),
+        (Some(_), false) => Some(("provisoire", theme::DIM())),
+        (Some(a), true) if a >= calc::PASS => Some(("validée", theme::OK())),
+        (Some(_), true) => Some(("non validée", theme::NOW())),
     };
     let stroke = match status {
-        Some((_, c)) if c == theme::NOW => Stroke::new(1.0, theme::NOW.gamma_multiply(0.6)),
-        _ => Stroke::new(1.0, theme::LINE),
+        Some((_, c)) if c == theme::NOW() => Stroke::new(1.0, theme::NOW().gamma_multiply(0.6)),
+        _ => Stroke::new(1.0, theme::LINE()),
     };
-    theme::card_ex(ui, theme::CARD, stroke, theme::RADIUS, Margin::symmetric(12, 10), |ui| {
+    theme::card_ex(ui, theme::CARD(), stroke, theme::RADIUS, Margin::symmetric(12, 10), |ui| {
         ui.set_width(ui.available_width());
         let full = ui.available_width();
         ui.horizontal(|ui| {
@@ -510,7 +510,7 @@ fn ue_card(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profile, u
                 ui.label(
                     RichText::new(format!("{} · COEF {} · {} ECTS", u.code, fmt_num(u.coef), fmt_num(u.ects)))
                         .font(mono(10.5))
-                        .color(theme::DIM),
+                        .color(theme::DIM()),
                 );
                 ui.add(egui::Label::new(RichText::new(&u.name).font(bold(15.0))).wrap());
             });
@@ -542,25 +542,25 @@ fn ec_row(ui: &mut egui::Ui, e: &Ec, avg: Option<f32>, below: bool, open: bool, 
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     if open || resp.hovered() {
-        p.rect_filled(r, CornerRadius::same(3), if open { theme::CARD_HOVER } else { theme::CARD_HOVER.gamma_multiply(0.6) });
+        p.rect_filled(r, CornerRadius::same(3), if open { theme::CARD_HOVER() } else { theme::CARD_HOVER().gamma_multiply(0.6) });
     }
-    p.line_segment([pos2(r.left(), r.top()), pos2(r.right(), r.top())], Stroke::new(1.0, theme::LINE_FAINT));
+    p.line_segment([pos2(r.left(), r.top()), pos2(r.right(), r.top())], Stroke::new(1.0, theme::LINE_FAINT()));
     let cy = r.center().y;
     // à droite : moyenne (ou « non évalué »), coef
     let right_txt = if e.coef <= 0.0 { "non évalué".to_string() } else { avg.map(fmt).unwrap_or_else(|| "—".into()) };
     let right_font = if e.coef <= 0.0 { regular(12.0) } else { mono_bold(15.0) };
-    let rg = p.layout_no_wrap(right_txt, right_font, if e.coef <= 0.0 { theme::DIM } else { avg_color(avg) });
+    let rg = p.layout_no_wrap(right_txt, right_font, if e.coef <= 0.0 { theme::DIM() } else { avg_color(avg) });
     let rx = r.right() - 8.0 - rg.size().x;
-    p.galley(pos2(rx, cy - rg.size().y / 2.0), rg, theme::TEXT);
-    let cg = p.layout_no_wrap(format!("×{}", fmt_num(e.coef)), mono(11.0), theme::DIM);
+    p.galley(pos2(rx, cy - rg.size().y / 2.0), rg, theme::TEXT());
+    let cg = p.layout_no_wrap(format!("×{}", fmt_num(e.coef)), mono(11.0), theme::DIM());
     let cx = rx - 10.0 - cg.size().x;
-    p.galley(pos2(cx, cy - cg.size().y / 2.0), cg, theme::DIM);
+    p.galley(pos2(cx, cy - cg.size().y / 2.0), cg, theme::DIM());
     let mut name_end = cx - 8.0;
     if below {
         let txt = format!("< {}", fmt_num(e.seuil.unwrap_or(6.0)));
         let g = p.layout_no_wrap(txt, mono_bold(10.5), Color32::WHITE);
         let pill = egui::Rect::from_min_size(pos2(name_end - g.size().x - 10.0, cy - 9.0), vec2(g.size().x + 10.0, 18.0));
-        p.rect_filled(pill, CornerRadius::same(9), theme::NOW);
+        p.rect_filled(pill, CornerRadius::same(9), theme::NOW());
         p.galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
         name_end = pill.left() - 6.0;
     }
@@ -570,11 +570,11 @@ fn ec_row(ui: &mut egui::Ui, e: &Ec, avg: Option<f32>, below: bool, open: bool, 
     let mut job = egui::text::LayoutJob::simple_singleline(
         name,
         regular(if touch { 14.5 } else { 13.5 }),
-        if e.coef <= 0.0 { theme::DIM } else { theme::TEXT },
+        if e.coef <= 0.0 { theme::DIM() } else { theme::TEXT() },
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(clip.width());
     let g = p.layout_job(job);
-    p.galley(pos2(clip.left(), cy - g.size().y / 2.0), g, theme::TEXT);
+    p.galley(pos2(clip.left(), cy - g.size().y / 2.0), g, theme::TEXT());
     resp.clicked()
 }
 
@@ -584,37 +584,37 @@ fn note_chip(ui: &mut egui::Ui, g: &Grade, selected: bool, touch: bool) -> egui:
     let col = avg_color(Some(g.on20()));
     let p = ui.painter();
     let gv = p.layout_no_wrap(val, mono_bold(if touch { 16.0 } else { 14.0 }), col);
-    let gw = ((g.weight - 1.0).abs() > f32::EPSILON).then(|| p.layout_no_wrap(format!("×{}", fmt_num(g.weight)), mono(11.0), theme::DIM));
+    let gw = ((g.weight - 1.0).abs() > f32::EPSILON).then(|| p.layout_no_wrap(format!("×{}", fmt_num(g.weight)), mono(11.0), theme::DIM()));
     let w = gv.size().x + gw.as_ref().map_or(0.0, |x| x.size().x + 5.0) + 24.0;
     let (r, resp) = ui.allocate_exact_size(vec2(w.max(48.0), if touch { 40.0 } else { 30.0 }), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     let fill = if selected {
-        theme::ACCENT.gamma_multiply(0.18)
+        theme::ACCENT().gamma_multiply(0.18)
     } else if resp.hovered() {
-        theme::CARD_HOVER
+        theme::CARD_HOVER()
     } else {
-        theme::CARD
+        theme::CARD()
     };
-    let stroke = Stroke::new(1.0, if selected { theme::ACCENT } else { theme::LINE });
+    let stroke = Stroke::new(1.0, if selected { theme::ACCENT() } else { theme::LINE() });
     p.rect(r, CornerRadius::same(20), fill, stroke, egui::StrokeKind::Inside);
     let total = gv.size().x + gw.as_ref().map_or(0.0, |x| x.size().x + 5.0);
     let mut x = r.center().x - total / 2.0;
     p.galley(pos2(x, r.center().y - gv.size().y / 2.0), gv.clone(), col);
     x += gv.size().x + 5.0;
     if let Some(gw) = gw {
-        p.galley(pos2(x, r.center().y - gw.size().y / 2.0 + 1.0), gw, theme::DIM);
+        p.galley(pos2(x, r.center().y - gw.size().y / 2.0 + 1.0), gw, theme::DIM());
     }
     if g.label.is_empty() { resp } else { resp.on_hover_text(&g.label) }
 }
 
 fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profile, e: &Ec, grades: &[Grade], touch: bool) {
-    egui::Frame::new().fill(theme::PANEL).corner_radius(CornerRadius::same(3)).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+    egui::Frame::new().fill(theme::PANEL()).corner_radius(CornerRadius::same(3)).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         // notes déjà saisies : une pastille chacune
         let mine: Vec<&Grade> = grades.iter().filter(|g| g.ec == e.id).collect();
         if mine.is_empty() {
-            ui.label(RichText::new("Aucune note pour l'instant.").font(regular(12.5)).color(theme::MUTED));
+            ui.label(RichText::new("Aucune note pour l'instant.").font(regular(12.5)).color(theme::MUTED()));
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -639,7 +639,7 @@ fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profil
                 ui.label(
                     RichText::new(if touch { "Touche une note pour la modifier." } else { "Clique sur une note pour la modifier." })
                         .font(regular(11.5))
-                        .color(theme::DIM),
+                        .color(theme::DIM()),
                 );
             }
         }
@@ -665,9 +665,9 @@ fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profil
             );
             by_enter |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             value_id = Some(r.id);
-            ui.label(RichText::new("/ 20").font(mono(13.0)).color(theme::DIM));
+            ui.label(RichText::new("/ 20").font(mono(13.0)).color(theme::DIM()));
             ui.add_space(6.0);
-            ui.label(RichText::new("coef").color(theme::MUTED));
+            ui.label(RichText::new("coef").color(theme::MUTED()));
             let r = field(
                 ui,
                 egui::TextEdit::singleline(&mut f.weight)
@@ -680,8 +680,8 @@ fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profil
             by_enter |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let txt = if f.editing.is_some() { "Enregistrer" } else { "Ajouter" };
-                let b = egui::Button::new(RichText::new(txt).font(bold(14.0)).color(Color32::BLACK))
-                    .fill(theme::ACCENT)
+                let b = egui::Button::new(RichText::new(txt).font(bold(14.0)).color(theme::ON_FILL()))
+                    .fill(theme::ACCENT())
                     .min_size(vec2(if touch { 110.0 } else { 96.0 }, h));
                 submit |= ui.add(b).clicked();
             });
@@ -689,7 +689,7 @@ fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profil
         submit |= by_enter;
         if let Some(id) = f.editing.clone() {
             ui.horizontal(|ui| {
-                if button(ui, RichText::new("Supprimer cette note").color(theme::NOW), touch).clicked() {
+                if button(ui, RichText::new("Supprimer cette note").color(theme::NOW()), touch).clicked() {
                     book.delete_grade(&id);
                     *f = NoteForm::default();
                 }
@@ -699,7 +699,7 @@ fn notes_panel(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, p: &Profil
             });
         }
         if let Some(err) = &f.error {
-            ui.label(RichText::new(err).font(regular(12.5)).color(theme::NOW));
+            ui.label(RichText::new(err).font(regular(12.5)).color(theme::NOW()));
         }
         if submit && !f.value.trim().is_empty() {
             match (parse(&f.value), parse(&f.weight)) {
@@ -756,18 +756,18 @@ fn editor(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) {
     let Some(d) = st.edit.as_mut() else { return };
     let mut acts = Vec::new();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Nom").color(theme::MUTED));
+        ui.label(RichText::new("Nom").color(theme::MUTED()));
         field(ui, egui::TextEdit::singleline(&mut d.name).id_salt("ed_name").desired_width(f32::INFINITY));
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Année").color(theme::MUTED));
+        ui.label(RichText::new("Année").color(theme::MUTED()));
         field(ui, egui::TextEdit::singleline(&mut d.year).id_salt("ed_year").hint_text("2026-2027").desired_width(f32::INFINITY));
     });
     ui.add(
         egui::Label::new(
             RichText::new("Les notes déjà saisies restent attachées à leur matière. Supprimer une matière masque ses notes.")
                 .font(regular(11.5))
-                .color(theme::DIM),
+                .color(theme::DIM()),
         )
         .wrap(),
     );
@@ -796,9 +796,9 @@ fn editor(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) {
                     );
                 });
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("ECTS").color(theme::MUTED));
+                    ui.label(RichText::new("ECTS").color(theme::MUTED()));
                     num_field(ui, &mut u.ects, 60.0);
-                    ui.label(RichText::new("coef").color(theme::MUTED));
+                    ui.label(RichText::new("coef").color(theme::MUTED()));
                     num_field(ui, &mut u.coef, 100.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if button(ui, "Suppr. UE", touch).clicked() {
@@ -819,7 +819,7 @@ fn editor(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) {
                         );
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("coef").color(theme::MUTED));
+                        ui.label(RichText::new("coef").color(theme::MUTED()));
                         num_field(ui, &mut e.coef, 100.0);
                         let mut has = e.seuil.is_some();
                         if ui.checkbox(&mut has, "seuil").changed() {
@@ -896,13 +896,13 @@ fn editor(ui: &mut egui::Ui, book: &mut Book, st: &mut GradesUi, touch: bool) {
     });
     ui.add_space(16.0);
     if !st.confirm_delete {
-        if button(ui, RichText::new("Supprimer ce profil…").color(theme::NOW), touch).clicked() {
+        if button(ui, RichText::new("Supprimer ce profil…").color(theme::NOW()), touch).clicked() {
             st.confirm_delete = true;
         }
     } else {
-        ui.label(RichText::new("Supprimer le profil et toutes ses notes, sur tous tes appareils ?").color(theme::NOW));
+        ui.label(RichText::new("Supprimer le profil et toutes ses notes, sur tous tes appareils ?").color(theme::NOW()));
         ui.horizontal(|ui| {
-            if button(ui, RichText::new("Supprimer").color(theme::NOW).strong(), touch).clicked() {
+            if button(ui, RichText::new("Supprimer").color(theme::NOW()).strong(), touch).clicked() {
                 if let Some(d) = st.edit.take() {
                     book.delete_profile(&d.id);
                     st.msg = Some((format!("Profil « {} » supprimé.", d.name), true));

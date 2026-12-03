@@ -540,6 +540,13 @@ impl Chrono {
         }
     }
 
+    /// Dernière valeur (en minutes, positive) ajoutée (`add = true`) ou retirée à la main, toutes matières confondues.
+    pub fn last_manual_minutes(&self, add: bool) -> Option<i64> {
+        let kind = if add { SessionKind::Manual } else { SessionKind::Adjust };
+        let s = self.data.sessions.iter().filter(|s| s.kind == kind).max_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)))?;
+        Some((s.secs.abs() / 60).max(1))
+    }
+
     // ---------- totaux ----------
     pub fn sessions(&self) -> &[Session] {
         &self.data.sessions
@@ -650,8 +657,76 @@ impl ZeroNanos for NaiveDateTime {
     }
 }
 
+/// Matière abrégée pour la présence (« Test Logiciel » → « TL », « Architecture » → « ARCH », « IA : théorie » → « IA »).
+/// Le nom complet ne quitte jamais l'appareil. Vide si rien d'exploitable.
+pub fn abbrev_subject(name: &str) -> String {
+    const VIDES: [&str; 15] = ["de", "du", "des", "la", "le", "les", "et", "en", "au", "aux", "un", "une", "pour", "sur", "d"];
+    let mots: Vec<&str> =
+        name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !VIDES.contains(&w.to_lowercase().as_str())).collect();
+    let up = |w: &str, n: usize| w.chars().take(n).collect::<String>().to_uppercase();
+    match mots.as_slice() {
+        [] => String::new(),
+        [seul] => up(seul, 4),
+        [premier, ..] if premier.chars().count() <= 4 && premier.chars().all(|c| c.is_uppercase() || c.is_ascii_digit()) => up(premier, 4),
+        tous => tous.iter().take(4).map(|w| up(w, 1)).collect(),
+    }
+}
+
+/// Plafond d'un ajout ou retrait saisi (minutes).
+pub const MAX_ADJUST_MIN: i64 = 600;
+
+/// Lit une durée saisie à la main : « 17 », « 17min », « 17 min », « 1h », « 1h30 », « 1 h 30 », « 90m ».
+/// Renvoie des minutes entières (1 à `MAX_ADJUST_MIN`), `None` si le texte est invalide ou vide. Ne panique jamais.
+pub fn parse_duration(txt: &str) -> Option<i64> {
+    let t: String = txt.trim().to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if t.is_empty() {
+        return None;
+    }
+    let digits =
+        |s: &str| -> Option<i64> { (!s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())? };
+    let total = if let Some((h, rest)) = t.split_once('h') {
+        let m = rest.strip_suffix("min").or_else(|| rest.strip_suffix('m')).unwrap_or(rest);
+        let m = if m.is_empty() { 0 } else { digits(m)? };
+        digits(h)?.checked_mul(60)?.checked_add(m)?
+    } else {
+        let n = t.strip_suffix("min").or_else(|| t.strip_suffix('m')).unwrap_or(&t);
+        digits(n)?
+    };
+    (1..=MAX_ADJUST_MIN).contains(&total).then_some(total)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn matiere_abregee() {
+        for (n, a) in [
+            ("Test Logiciel", "TL"),
+            ("Architecture", "ARCH"),
+            ("Réseaux avancés", "RA"),
+            ("Ecoute cond entretien", "ECE"),
+            ("IA : théorie et algo", "IA"),
+            ("Programmation", "PROG"),
+            ("Design Patterns", "DP"),
+            ("Analyse de la donnée", "AD"),
+            ("  ", ""),
+            (":::", ""),
+        ] {
+            assert_eq!(abbrev_subject(n), a, "{n}");
+        }
+    }
+
+    #[test]
+    fn duree_saisie() {
+        for (t, v) in [("17", 17), ("17min", 17), (" 17 min ", 17), ("1h", 60), ("1h30", 90), ("1 h 30", 90), ("90m", 90), ("2H05MIN", 125)]
+        {
+            assert_eq!(parse_duration(t), Some(v), "{t}");
+        }
+        for t in ["", "  ", "abc", "-5", "0", "601", "10h01", "1h-3", "h", "9999999999", "1.5h", "17 s"] {
+            assert_eq!(parse_duration(t), None, "{t}");
+        }
+    }
+
     use super::*;
 
     #[test]

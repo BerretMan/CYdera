@@ -389,7 +389,7 @@ impl Mail {
                 if !self.ready() {
                     ui.label(
                         RichText::new("Connecte-toi d'abord avec tes identifiants ENT (les mêmes que pour l'emploi du temps).")
-                            .color(theme::WARN),
+                            .color(theme::WARN()),
                     );
                     return;
                 }
@@ -467,7 +467,7 @@ impl Mail {
                 }
                 _ => e.clone(),
             };
-            ui.add(egui::Label::new(RichText::new(txt).color(theme::NOW)).wrap());
+            ui.add(egui::Label::new(RichText::new(txt).color(theme::NOW())).wrap());
         }
     }
 
@@ -480,13 +480,13 @@ impl Mail {
                 }
                 let on = self.folder == f;
                 let txt = RichText::new(label).font(if on { bold(13.5) } else { regular(13.5) }).color(if on {
-                    theme::CARBON
+                    theme::CARBON()
                 } else {
-                    theme::TEXT
+                    theme::TEXT()
                 });
                 let mut b = egui::Button::new(txt).min_size(egui::vec2(0.0, if page { 40.0 } else { 26.0 }));
                 if on {
-                    b = b.fill(theme::ACCENT);
+                    b = b.fill(theme::ACCENT());
                 }
                 if ui.add(b).clicked() && !on {
                     todo.push(Ui::Folder(f));
@@ -502,7 +502,7 @@ impl Mail {
             } else {
                 format!("Aucun résultat pour « {} ».", self.query)
             };
-            ui.label(RichText::new(txt).color(theme::MUTED));
+            ui.label(RichText::new(txt).color(theme::MUTED()));
         }
         if !self.query.is_empty() && !self.list.is_empty() {
             ui.label(
@@ -513,7 +513,7 @@ impl Mail {
                     self.query
                 ))
                 .font(regular(12.0))
-                .color(theme::DIM),
+                .color(theme::DIM()),
             );
         }
         for m in &self.list {
@@ -521,8 +521,8 @@ impl Mail {
             let title = if m.unread { bold(14.0) } else { regular(14.0) };
             let resp = theme::card_ex(
                 ui,
-                if sel { theme::CARD_HOVER } else { theme::CARD },
-                egui::Stroke::new(1.0, if sel { theme::ACCENT } else { theme::LINE }),
+                if sel { theme::CARD_HOVER() } else { theme::CARD() },
+                egui::Stroke::new(1.0, if sel { theme::ACCENT() } else { theme::LINE() }),
                 8,
                 Margin::symmetric(10, 6),
                 |ui| {
@@ -530,12 +530,12 @@ impl Mail {
                     ui.horizontal(|ui| {
                         if m.unread {
                             let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(r.center(), 4.0, theme::ACCENT);
+                            ui.painter().circle_filled(r.center(), 4.0, theme::ACCENT());
                         }
-                        let who = if m.unread { theme::VELVET_ORANGE } else { theme::VELVET_ORANGE.gamma_multiply(0.75) };
+                        let who = if m.unread { theme::VELVET_ORANGE() } else { theme::VELVET_ORANGE().gamma_multiply(0.75) };
                         ui.add(egui::Label::new(RichText::new(&m.from).font(title.clone()).color(who)).truncate());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(&m.date).font(regular(12.0)).color(theme::DIM));
+                            ui.label(RichText::new(&m.date).font(regular(12.0)).color(theme::DIM()));
                         });
                     });
                     let marque = if m.forwarded {
@@ -546,7 +546,7 @@ impl Mail {
                         ""
                     };
                     let sujet = RichText::new(format!("{marque}{}", m.subject)).font(if m.unread { bold(13.5) } else { regular(13.5) });
-                    ui.add(egui::Label::new(sujet.color(if m.unread { theme::VELVET_TEXT } else { theme::MUTED })).truncate());
+                    ui.add(egui::Label::new(sujet.color(if m.unread { theme::VELVET_TEXT() } else { theme::MUTED() })).truncate());
                 },
             )
             .response;
@@ -579,6 +579,7 @@ impl Mail {
         // `ui.columns` justifie le texte renvoyé à la ligne (lettres espacées) : mise en page simple.
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_width(ui.available_width());
+            ui.style_mut().interaction.selectable_labels = true;
             self.body_inner(ui, page, todo);
         });
     }
@@ -590,14 +591,14 @@ impl Mail {
         }
         ui.add_space(8.0);
         ui.separator();
-        ui.label(RichText::new(format!("PIÈCES JOINTES ({})", b.attachments.len())).font(theme::mono_bold(11.0)).color(theme::DIM));
+        ui.label(RichText::new(format!("PIÈCES JOINTES ({})", b.attachments.len())).font(theme::mono_bold(11.0)).color(theme::DIM()));
         for a in &b.attachments {
             let taille = if a.size >= 1 << 20 {
                 format!("{:.1} Mo", a.size as f64 / f64::from(1 << 20))
             } else {
                 format!("{} Ko", a.size.div_ceil(1024).max(1))
             };
-            let txt = RichText::new(format!("📎 {}  ({taille})", a.name)).font(regular(13.5)).color(theme::ACCENT);
+            let txt = RichText::new(format!("📎 {}  ({taille})", a.name)).font(regular(13.5)).color(theme::ACCENT());
             let btn = egui::Button::new(txt).min_size(egui::vec2(0.0, if page { 40.0 } else { 24.0 }));
             if ui.add_enabled(!self.pj_busy, btn).on_hover_text(&a.mime).clicked() {
                 todo.push(Ui::Attach(uid, a.clone()));
@@ -606,15 +607,15 @@ impl Mail {
         if self.pj_busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Téléchargement…").color(theme::MUTED));
+                ui.label(RichText::new("Téléchargement…").color(theme::MUTED()));
             });
         }
         match &self.pj_info {
             Some(Ok(t)) => {
-                ui.label(RichText::new(t).font(regular(12.5)).color(theme::VELVET_GREEN));
+                ui.label(RichText::new(t).font(regular(12.5)).color(theme::VELVET_GREEN()));
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).font(regular(12.5)).color(theme::NOW));
+                ui.label(RichText::new(e).font(regular(12.5)).color(theme::NOW()));
             }
             None => {}
         }
@@ -623,23 +624,23 @@ impl Mail {
 
     fn body_inner(&self, ui: &mut egui::Ui, page: bool, todo: &mut Vec<Ui>) {
         let Some(uid) = self.sel else {
-            ui.label(RichText::new("Sélectionne un message.").color(theme::MUTED));
+            ui.label(RichText::new("Sélectionne un message.").color(theme::MUTED()));
             return;
         };
         if let Some(m) = self.list.iter().find(|m| m.uid == uid) {
-            ui.add(egui::Label::new(RichText::new(&m.subject).font(bold(19.0)).color(theme::VELVET_ORCHID)).wrap());
+            ui.add(egui::Label::new(RichText::new(&m.subject).font(bold(19.0)).color(theme::VELVET_ORCHID())).wrap());
             ui.add_space(4.0);
             let mut tags = Vec::new();
             match m.kind() {
-                Some(mail::Kind::Reply) => tags.push(("↩ Réponse", theme::VELVET_BLUE)),
-                Some(mail::Kind::Forward) => tags.push(("↪ Message transféré", theme::VELVET_PURPLE)),
+                Some(mail::Kind::Reply) => tags.push(("↩ Réponse", theme::VELVET_BLUE())),
+                Some(mail::Kind::Forward) => tags.push(("↪ Message transféré", theme::VELVET_PURPLE())),
                 None => {}
             }
             if m.replied {
-                tags.push(("✔ Tu as répondu", theme::VELVET_GREEN));
+                tags.push(("✔ Tu as répondu", theme::VELVET_GREEN()));
             }
             if m.forwarded {
-                tags.push(("✔ Tu l'as transféré", theme::VELVET_GREEN));
+                tags.push(("✔ Tu l'as transféré", theme::VELVET_GREEN()));
             }
             if !tags.is_empty() {
                 ui.horizontal_wrapped(|ui| {
@@ -657,7 +658,7 @@ impl Mail {
             ui.horizontal_wrapped(|ui| {
                 for (label, a) in self.actions(m) {
                     let danger = matches!(a, MsgAction::Trash | MsgAction::Spam);
-                    let txt = RichText::new(label).font(regular(13.0)).color(if danger { theme::NOW } else { theme::TEXT });
+                    let txt = RichText::new(label).font(regular(13.0)).color(if danger { theme::NOW() } else { theme::TEXT() });
                     let b = egui::Button::new(txt).min_size(egui::vec2(0.0, if page { 40.0 } else { 24.0 }));
                     let hint = if a == MsgAction::Trash { "Suppr" } else { "" };
                     let r = ui.add(b);
@@ -677,7 +678,7 @@ impl Mail {
                 mail_rich_ui(ui, b, &self.details_open);
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).color(theme::NOW));
+                ui.label(RichText::new(e).color(theme::NOW()));
             }
         }
     }
@@ -691,7 +692,7 @@ const SHOWN_RCPT: usize = 3;
 /// `expanded` : listes de destinataires dépliées en entier.
 fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
     let label_col = |ui: &mut egui::Ui, label: &str| {
-        ui.add_sized([30.0, 18.0], egui::Label::new(RichText::new(label).font(theme::mono_bold(11.0)).color(theme::DIM)));
+        ui.add_sized([30.0, 18.0], egui::Label::new(RichText::new(label).font(theme::mono_bold(11.0)).color(theme::DIM())));
     };
     let row = |ui: &mut egui::Ui, label: &str, people: &[mail::Contact], color: Color32, with_addr: bool| {
         if people.is_empty() {
@@ -704,11 +705,11 @@ fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
                 let n = if expanded.get() { people.len() } else { people.len().min(SHOWN_RCPT) };
                 for (i, c) in people[..n].iter().enumerate() {
                     if i > 0 {
-                        ui.label(RichText::new(",  ").font(regular(13.5)).color(theme::DIM));
+                        ui.label(RichText::new(",  ").font(regular(13.5)).color(theme::DIM()));
                     }
                     let r = ui.label(RichText::new(c.label()).font(bold(13.5)).color(color));
                     if with_addr && !c.name.is_empty() {
-                        ui.label(RichText::new(format!("  {}", c.addr)).font(regular(12.0)).color(theme::DIM));
+                        ui.label(RichText::new(format!("  {}", c.addr)).font(regular(12.0)).color(theme::DIM()));
                     } else if !c.name.is_empty() {
                         r.on_hover_text(&c.addr);
                     }
@@ -716,13 +717,13 @@ fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
                 if people.len() > n {
                     let more = RichText::new(format!("  +{} autre{}", people.len() - n, if people.len() - n > 1 { "s" } else { "" }))
                         .font(regular(12.5))
-                        .color(theme::ACCENT);
+                        .color(theme::ACCENT());
                     if ui.add(egui::Label::new(more).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                     {
                         expanded.set(true);
                     }
                 } else if expanded.get() && people.len() > SHOWN_RCPT {
-                    let less = RichText::new("  réduire").font(regular(12.5)).color(theme::ACCENT);
+                    let less = RichText::new("  réduire").font(regular(12.5)).color(theme::ACCENT());
                     if ui.add(egui::Label::new(less).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                     {
                         expanded.set(false);
@@ -732,14 +733,14 @@ fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
         });
     };
     match &m.sender {
-        Some(s) => row(ui, "DE", std::slice::from_ref(s), theme::VELVET_ORANGE, true),
+        Some(s) => row(ui, "DE", std::slice::from_ref(s), theme::VELVET_ORANGE(), true),
         // en-tête d'un ancien cache : seul le résumé est connu
         None => {
-            ui.label(RichText::new(&m.from).font(bold(13.5)).color(theme::VELVET_ORANGE));
+            ui.label(RichText::new(&m.from).font(bold(13.5)).color(theme::VELVET_ORANGE()));
         }
     }
-    row(ui, "À", &m.to, theme::VELVET_GREEN, false);
-    row(ui, "CC", &m.cc, theme::VELVET_PURPLE, false);
+    row(ui, "À", &m.to, theme::VELVET_GREEN(), false);
+    row(ui, "CC", &m.cc, theme::VELVET_PURPLE(), false);
     let quand = chrono::DateTime::from_timestamp_millis(m.ts)
         .filter(|_| m.ts > 0)
         .map(|d| {
@@ -749,12 +750,12 @@ fn envelope(ui: &mut egui::Ui, m: &Header, expanded: &Cell<bool>) {
         .unwrap_or_else(|| m.date.clone());
     ui.horizontal(|ui| {
         label_col(ui, "LE");
-        ui.label(RichText::new(quand).font(regular(12.5)).color(theme::MUTED));
+        ui.label(RichText::new(quand).font(regular(12.5)).color(theme::MUTED()));
     });
 }
 
 pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &Cell<bool>) {
-    ui.visuals_mut().hyperlink_color = theme::ACCENT;
+    ui.visuals_mut().hyperlink_color = theme::ACCENT();
     const SIZE: f32 = 14.0;
     // réponse / transfert : les en-têtes (De, Envoyé, À, Cc, Objet…) sont repliés derrière une ligne à
     // cliquer ; le corps du message reste toujours visible
@@ -766,7 +767,8 @@ pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &
                 ui.add_space(6.0);
                 let label =
                     if open { "▾  Masquer les détails" } else { "▸  Afficher les détails (expéditeur, date, destinataires, objet)" };
-                let r = ui.add(egui::Label::new(RichText::new(label).font(regular(13.0)).color(theme::ACCENT)).sense(egui::Sense::click()));
+                let r =
+                    ui.add(egui::Label::new(RichText::new(label).font(regular(13.0)).color(theme::ACCENT())).sense(egui::Sense::click()));
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     details_open.set(!open);
                 }
@@ -785,7 +787,7 @@ pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 3.0);
                 if line.bullet {
-                    ui.label(RichText::new("•  ").font(bold(SIZE)).color(theme::VELVET_PINK));
+                    ui.label(RichText::new("•  ").font(bold(SIZE)).color(theme::VELVET_PINK()));
                 }
                 for sp in &line.spans {
                     let mut t = RichText::new(&sp.text).font(if sp.bold { bold(SIZE) } else { regular(SIZE) });
@@ -794,15 +796,15 @@ pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &
                     }
                     // couleurs de Royal Velvet : gras rose, italique bleu, les deux rouge
                     let color = match (sp.bold, sp.italic) {
-                        (true, true) => theme::VELVET_RED,
-                        (true, false) => theme::VELVET_PINK,
-                        (false, true) => theme::VELVET_BLUE,
-                        _ if quoted => theme::MUTED,
-                        _ => theme::VELVET_TEXT,
+                        (true, true) => theme::VELVET_RED(),
+                        (true, false) => theme::VELVET_PINK(),
+                        (false, true) => theme::VELVET_BLUE(),
+                        _ if quoted => theme::MUTED(),
+                        _ => theme::VELVET_TEXT(),
                     };
                     match &sp.link {
                         Some(url) => {
-                            ui.add(egui::Hyperlink::from_label_and_url(t.color(theme::ACCENT).underline(), url)).on_hover_text(url);
+                            ui.add(egui::Hyperlink::from_label_and_url(t.color(theme::ACCENT()).underline(), url)).on_hover_text(url);
                         }
                         None => {
                             ui.add(egui::Label::new(t.color(if quoted { color.gamma_multiply(0.8) } else { color })));
@@ -822,7 +824,7 @@ pub(super) fn mail_rich_ui(ui: &mut egui::Ui, body: &mail::Body, details_open: &
                 let x = rc.left() + 1.0 + 10.0 * q as f32;
                 ui.painter().line_segment(
                     [egui::pos2(x, rc.top()), egui::pos2(x, rc.bottom())],
-                    egui::Stroke::new(2.0, theme::VELVET_RED.gamma_multiply(0.6)),
+                    egui::Stroke::new(2.0, theme::VELVET_RED().gamma_multiply(0.6)),
                 );
             }
         } else {
