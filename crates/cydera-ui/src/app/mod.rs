@@ -295,6 +295,10 @@ impl App {
         self.maj.poll();
         self.widgets();
         self.mail.poll(ctx);
+        if let Some(p) = self.mail.to_open.take() {
+            // Pièce jointe : même ouverture que les documents Moodle (aperçu PDF intégré sur PC).
+            self.moodle.open_path(ctx, &p);
+        }
         self.moodle.poll(ctx);
         self.classement.poll(ctx, &mut self.cfg, &self.chrono);
         while let Ok((i, r)) = self.resto_rx.try_recv() {
@@ -494,7 +498,7 @@ impl eframe::App for App {
         self.maybe_sync(&ctx, force);
         // Horloge / ligne « maintenant » / synchro périodique
         self.chrono.tick();
-        let refresh = if self.show_side || self.chrono.running() { 100 } else { 20_000 };
+        let refresh = if self.show_side || self.chrono.running() { 250 } else { 20_000 };
         ctx.request_repaint_after(std::time::Duration::from_millis(refresh));
         // Pendant l'animation du clavier, les marges changent à chaque image : on suit image par image
         // (sinon la mise en page ne se met à jour que tous les 100 ms et saute).

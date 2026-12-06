@@ -587,8 +587,12 @@ pub fn blink(ctx: &egui::Context) -> f32 {
     if super::motion::reduced() {
         return 1.0;
     }
-    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    // Quantifié à 10 images/s : un repaint complet à 30 Hz pour un simple clignotement
+    // occupait presque un cœur CPU en permanence.
+    const STEP: f64 = 0.1;
     let t = ctx.input(|i| i.time);
+    let t = (t / STEP).floor() * STEP;
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
     0.30 + 0.70 * (0.5 + 0.5 * (t * std::f64::consts::TAU * 0.9).sin()) as f32
 }
 

@@ -244,7 +244,7 @@ impl Moodle {
         });
     }
 
-    fn open_path(&mut self, ctx: &egui::Context, p: &std::path::Path) {
+    pub fn open_path(&mut self, ctx: &egui::Context, p: &std::path::Path) {
         // Android : l'hôte ouvre le fichier dans une autre appli ; PC : le système l'ouvre (`xdg-open`).
         self.info = Some(match crate::opener::open(p) {
             Some(Ok(())) => Ok(format!("Ouvert : {}", p.file_name().and_then(|n| n.to_str()).unwrap_or("document"))),

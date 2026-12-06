@@ -222,7 +222,7 @@ fn icon_ext(before: &str) -> String {
 
 /// Ressources, dossiers et liens d'une page de cours, dans l'ordre, avec leur section.
 pub(crate) fn parse_contents(html: &str) -> Vec<Item> {
-    let mut items = Vec::new();
+    let mut items = Vec::<Item>::new();
     let mut section = String::new();
     let mut seen = std::collections::HashSet::new();
     let mut pos = 0;
@@ -230,8 +230,10 @@ pub(crate) fn parse_contents(html: &str) -> Vec<Item> {
         let rest = &html[pos..];
         // Prochain repère : titre de section ou lien de module.
         let next_section = rest.find("data-sectionname=\"");
-        let next_link =
-            ["/mod/resource/view.php?id=", "/mod/folder/view.php?id=", "/mod/url/view.php?id="].iter().filter_map(|k| rest.find(k)).min();
+        let next_link = ["/mod/resource/view.php?id=", "/mod/folder/view.php?id=", "/mod/url/view.php?id=", "/pluginfile.php/"]
+            .iter()
+            .filter_map(|k| rest.find(k))
+            .min();
         match (next_section, next_link) {
             (Some(s), l) if l.is_none_or(|l| s < l) => {
                 let from = s + 18;
@@ -239,6 +241,21 @@ pub(crate) fn parse_contents(html: &str) -> Vec<Item> {
                     section = decode_entities(&rest[from..from + len]).trim().to_string();
                 }
                 pos += from;
+            }
+            (_, Some(l)) if rest[l..].starts_with("/pluginfile.php/") => {
+                // Dossier affiché directement sur la page du cours : ses fichiers sont listés en ligne.
+                let href_start = rest[..l].rfind('"').map_or(l, |q| q + 1);
+                let href_end = l + rest[l..].find('"').unwrap_or(rest.len() - l);
+                let href = decode_entities(&rest[href_start..href_end]);
+                let href = href.split('?').next().unwrap_or("").to_string();
+                if href.starts_with("http") && href.contains("/mod_folder/content/") && seen.insert(href.clone()) {
+                    let name = href.rsplit('/').next().map(percent_decode).unwrap_or_default();
+                    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+                    if !name.is_empty() {
+                        items.push(Item { section: section.clone(), title: name, kind: ItemKind::File, url: href, ext });
+                    }
+                }
+                pos += href_end;
             }
             (_, Some(l)) => {
                 let kind = if rest[l..].starts_with("/mod/folder") {
@@ -282,7 +299,29 @@ pub async fn contents(url: &str, user: &str, pass: &str, course: u64) -> Result<
         if debug() {
             let _ = std::fs::write(std::env::temp_dir().join(format!("moodle-course-{course}.html")), &html);
         }
-        Ok(parse_contents(&html))
+        // Les dossiers sont aplatis : leurs fichiers apparaissent directement dans la section.
+        let mut out = Vec::new();
+        for it in parse_contents(&html) {
+            if it.kind != ItemKind::Folder {
+                out.push(it);
+                continue;
+            }
+            let files = match Url::parse(&it.url) {
+                Ok(u) => get_html(&s, &u).await.map(|h| parse_pluginfiles(&h)).unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            let section = it.section.clone();
+            if files.is_empty() {
+                out.push(it);
+            }
+            for (name, url) in files {
+                let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+                if !out.iter().any(|o: &Item| o.url == url) {
+                    out.push(Item { section: section.clone(), title: name, kind: ItemKind::File, url, ext });
+                }
+            }
+        }
+        Ok(out)
     })
     .await
 }
@@ -428,6 +467,19 @@ mod tests {
         assert_eq!((it[0].section.as_str(), it[0].title.as_str(), it[0].kind), ("Chapitre 1 : Limites", "Cours 1", ItemKind::File));
         assert_eq!((it[1].title.as_str(), it[1].kind), ("TD & corrections", ItemKind::Folder));
         assert_eq!((it[3].section.as_str(), it[3].title.as_str()), ("Annales", "Annale 2024"));
+    }
+
+    #[test]
+    fn dossier_affiche_sur_la_page() {
+        let html = r#"<div data-sectionname="Semaine 1"></div><div class="foldertree">
+            <a href="https://cours.cyu.fr/pluginfile.php/55/mod_folder/content/0/Sous%20dossier/TD%201.pdf?forcedownload=1">TD 1.pdf</a>
+            <a href="https://cours.cyu.fr/pluginfile.php/55/mod_folder/content/0/TD%201.pdf?forcedownload=1">x</a></div>
+            <img src="https://cours.cyu.fr/pluginfile.php/9/course/overviewfiles/a.png">"#;
+        let it = parse_contents(html);
+        assert_eq!(it.len(), 2);
+        assert_eq!(it[0].title, "TD 1.pdf");
+        assert_eq!(it[0].section, "Semaine 1");
+        assert_eq!(it[0].ext, "pdf");
     }
 
     #[test]

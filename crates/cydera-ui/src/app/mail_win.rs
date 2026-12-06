@@ -50,6 +50,8 @@ pub(super) struct Mail {
     /// Résultat du dernier téléchargement de pièce jointe, et téléchargement en cours.
     pj_info: Option<Result<String, String>>,
     pj_busy: bool,
+    /// Pièce jointe enregistrée à ouvrir (par l'aperçu PDF / l'hôte, géré dans `App`).
+    pub to_open: Option<std::path::PathBuf>,
     last_refresh: Option<Instant>,
     tx: Sender<MailMsg>,
     rx: Receiver<MailMsg>,
@@ -91,6 +93,7 @@ impl Mail {
             cache: MailCache::default(),
             pj_info: None,
             pj_busy: false,
+            to_open: None,
             last_refresh: None,
             tx,
             rx,
@@ -317,9 +320,9 @@ impl Mail {
                     self.pj_busy = false;
                     self.pj_info = Some(match r {
                         Ok(p) => {
-                            #[cfg(not(target_os = "android"))]
-                            ctx.open_url(egui::OpenUrl::new_tab(format!("file://{}", p.display())));
-                            Ok(format!("Enregistrée : {}", p.display()))
+                            let msg = format!("Enregistrée : {}", p.display());
+                            self.to_open = Some(p);
+                            Ok(msg)
                         }
                         Err(e) => Err(e),
                     });

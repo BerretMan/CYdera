@@ -459,7 +459,7 @@ impl Classement {
         let win = egui::Window::new(RichText::new("Classement").font(bold(18.0)))
             .collapsible(false)
             .default_size([520.0_f32.min(ctx.content_rect().width() - 24.0), 620.0_f32.min(ctx.content_rect().height() - 48.0)]);
-        crate::ui::page::show(ctx, egui::Id::new("classement"), "Classement", win, Some(&mut open), true, |ui| {
+        let mut contenu = |ui: &mut egui::Ui| {
             if cfg.classement_url.trim().is_empty() {
                 ui.add(
                     egui::Label::new(
@@ -495,6 +495,15 @@ impl Classement {
             match self.vue.clone() {
                 Vue::Top => self.vue_top(ui, ctx, cfg),
                 Vue::Profil(id) => self.vue_profil(ui, ctx, cfg, &id),
+            }
+        };
+        // Page mobile : `page::show` fournit déjà le défilement. Fenêtre PC : il faut le mettre ici.
+        let pc = !crate::ui::page::is_page(ctx);
+        crate::ui::page::show(ctx, egui::Id::new("classement"), "Classement", win, Some(&mut open), true, |ui| {
+            if pc {
+                egui::ScrollArea::vertical().id_salt("classement_scroll").auto_shrink([false, true]).show(ui, |ui| contenu(ui));
+            } else {
+                contenu(ui);
             }
         });
         self.show = open;

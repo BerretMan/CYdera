@@ -176,7 +176,7 @@ impl App {
                     let b = egui::Button::new("").min_size(egui::vec2(34.0, 30.0));
                     let r = ui.add_enabled(enabled || self.syncing, b).on_hover_text("Actualiser (R / F5)");
                     let angle = if self.syncing {
-                        ui.ctx().request_repaint();
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33)); // 30 Hz suffit pour l'icône
                         ui.input(|i| i.time) as f32 * 5.0
                     } else {
                         0.0
