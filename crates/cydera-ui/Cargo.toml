@@ -19,4 +19,4 @@ chrono.workspace = true
 
 # Aperçu PDF intégré (PC seulement : sur Android, le lecteur du système s'en charge).
 [target.'cfg(not(target_os = "android"))'.dependencies]
-hayro = "0.9.0"
+hayro = "0.10.0"
